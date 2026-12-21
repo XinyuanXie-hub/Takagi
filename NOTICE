@@ -1,0 +1,69 @@
+TakagiDirect combines and modifies the sources listed below in Solution.lean.
+The original project paths identify sections in that file and upstream notices.
+The opening sections adapt selected declarations from Mathlib v4.36.0 and
+Batteries. Original author notices are retained with each section. The file
+notices/selected-sources.tsv identifies the sources, versions, hashes and
+selected ranges. The tools used for the build are separate from the proof.
+The merged proof prunes unused material, uses explicit sections, changes
+elaboration hints and includes additional local lemmas.
+
+Takagi approximation on Farey fractions
+
+The challenge reproduces the estimate from Jeffrey C. Lagarias, The Takagi
+Function and Its Properties, Theorem 10.1, equation (10.1), p. 175. Lagarias
+credits S. Kanemitsu and M. Yoshimoto (2000).
+
+Files developed for this project
+  Challenge.lean, TakagiLinear.lean, TakagiInverse.lean, TakagiBound.lean, Solution.lean and the build configuration.
+  The proof is an AI-assisted formalization of a consequence of RH.
+
+Third-party Lean source
+  RH/
+    Siyuan Zhuang, An elementary bound for weighted prime sums in the tensor
+    proof of the Riemann hypothesis.
+    https://github.com/suquark/understanding-rh/tree/7f42ed0b3d2dfd03417ce842e3ffb2e2dd00dafa
+    Adapted from the ordinary RH proof, based on OpenAI's openai/math project
+    at revision 0a7d702ba75db81ba09de7600adeefcd637588c1.
+    Included under Apache License 2.0. Source and modification notices and
+    historical source ledgers are under notices/ordinary-rh/. Their paths
+    and digests refer to the upstream distribution.
+    The modifications listed in notices/changed-ordinary-rh.txt include
+    porting to Lean 4.36, rational coordinates based on the integer range,
+    a norm along an embedding, prime congruences, elementary factorization,
+    the analytic zero-free line and smaller imports. Some definitions that
+    use the p-adic valuation are now marked noncomputable. This archive is
+    for theorem verification. No claim of executable code is made.
+    The determinant proof in RH/Tensor/Crossing/Rows.lean adapts work
+    by Anne Baanen and Peter Nelson in Mathlib.LinearAlgebra.Vandermonde
+    under Apache 2.0. The proof strips rows with a unit coordinate.
+    RH/Bounds/PrimePowers/Readout/Interpolate.lean now proves interpolation
+    uniqueness by factoring out one root at a time.
+    The entry point now uses real weights and the sparse prime condition.
+    RationalModel, Untwisted, and ZetaLine also use adapted Mathlib material released
+    under Apache 2.0. The files retain attribution.
+
+  LeanClassics/
+    Sky (ChironTheCentaur), the forward implication of Littlewood's criterion.
+    https://github.com/ChironTheCentaur/rh-lab-powerful-numbers/tree/b16a9dce9de046cf2315befd0ddccb1a9b547361/LeanClassics
+    Adapted for Lean 4.36. The files retain the three-circles and reciprocal-zeta
+    estimates, a vertical integral, contour shift and removal of smoothing needed
+    in the forward implication. The converse is excluded.
+    See notices/NOTICE.LeanClassics and notices/LICENSE.LeanClassics.
+
+  Zeta23/
+    The same checkout supplies this subset of Anthropic's Zeta23, including
+    material from PrimeNumberTheoremAnd. See the source headers for the
+    individual attributions and port changes, and notices/NOTICE.zeta23
+    and notices/LICENSE.zeta23 for terms.
+
+Lean, Mathlib and Mathlib's external dependencies are fetched separately.
+
+Additional changes for this distribution
+  LeanClassics/LogFourier.lean adapts the argument in Mathlib's
+  Analysis/MellinInversion.lean by Lawrence Wu (2024, Apache 2.0).
+  It uses Fourier inversion in logarithmic coordinates for complex values.
+  The Mobius series argument adapts Michael Stoll's work (2024) in
+  Mathlib/NumberTheory/LSeries/Dirichlet.lean, under Apache 2.0.
+  A telescoping comparison replaces the exact zeta value at 2.
+  Zeta23 files have reduced imports and abbreviated proofs. Only the
+  analytic logarithm lemma is retained from StrongPNTPrefix.
