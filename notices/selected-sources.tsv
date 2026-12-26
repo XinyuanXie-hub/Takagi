@@ -30,5 +30,4 @@ leanprover-community/mathlib4	v4.36.0	Mathlib/Data/Int/WithZero.lean	523ba134c45
 leanprover-community/mathlib4	v4.36.0	Mathlib/LinearAlgebra/Matrix/Module.lean	5bf3df8c19b878a6c9a9529c05905be1e5042996bf07935dad961958862fd374	34-47,55-57,59-66,78-80
 leanprover-community/mathlib4	v4.36.0	Mathlib/NumberTheory/EulerProduct/Basic.lean	39fecb8f4cab66d0652a95b34ff69505ac89b367822bd493e7f2f56ae44661e6	50-57,75-75,84-112,115-120,122-136,170-188,285-292,341-351,353-359
 leanprover-community/mathlib4	v4.36.0	Mathlib/NumberTheory/EulerProduct/ExpLog.lean	7a7d10941d195006b707bc89795472eca0e5e624810b42b97c2c79c09c52aadf	27-35,40-48
-leanprover-community/mathlib4	v4.36.0	Mathlib/NumberTheory/LSeries/SumCoeff.lean	f88c811c729c6037de5453d00f7df92db3d0510c7909ce0a2c0521bf0afa09e5	47-73,75-85,100-132,134-148,150-156
 leanprover-community/mathlib4	v4.36.0	Mathlib/RingTheory/MvPolynomial/Basic.lean	535ee8b7c7e86f13db8b17324300349eda3aa88153ba0bc022ff90e6812461fe	197-199,201-204

@@ -1,5 +1,6 @@
-TakagiDirect combines and modifies the sources listed below in Solution.lean.
-The original project paths identify sections in that file and upstream notices.
+TakagiDirect combines and modifies the sources listed below in Solution.lean
+and the modules under Takagi/.
+The original project paths identify sections in those files and upstream notices.
 The opening sections adapt selected declarations from Mathlib v4.36.0 and
 Batteries. Original author notices are retained with each section. The file
 notices/selected-sources.tsv identifies the sources, versions, hashes and
@@ -62,8 +63,33 @@ Additional changes for this distribution
   LeanClassics/LogFourier.lean adapts the argument in Mathlib's
   Analysis/MellinInversion.lean by Lawrence Wu (2024, Apache 2.0).
   It uses Fourier inversion in logarithmic coordinates for complex values.
-  The Mobius series argument adapts Michael Stoll's work (2024) in
-  Mathlib/NumberTheory/LSeries/Dirichlet.lean, under Apache 2.0.
+  The reciprocal series argument in Takagi/Contour.lean adapts Michael
+  Stoll's work (2024) in Mathlib/NumberTheory/LSeries/Convolution.lean,
+  under Apache 2.0.
   A telescoping comparison replaces the exact zeta value at 2.
   Zeta23 files have reduced imports and abbreviated proofs. Only the
   analytic logarithm lemma is retained from StrongPNTPrefix.
+
+Additional changes for the reduction and the import revisions
+  Takagi/Transfer.lean adapts the TakagiLinear section of Solution.lean.
+  Takagi/Bounds.lean and Takagi/Approximation.lean add the finite matrix
+  criterion, the jump and linear bounds and the approximation criterion.
+  Takagi/Contour.lean uses jumps of the real sequence directly.
+  Takagi/Integrals.lean adapts the smoothing and integration arguments,
+  using a finite-dimensional smooth bump. Takagi/RightZeta.lean adapts
+  RH/Analysis/Windows/RiemannReal.lean to define zeta by a fractional-part
+  integral. The proof uses finite staircase integration, removes the pole
+  and stops at the zero-free right half-plane.
+  A finite sieve proves the Euler product. Differentiation of the series
+  for its logarithm gives the weighted prime power series.
+  A direct integration by parts proves integrability of the Fourier
+  test kernel. Finite decompositions of degrees replace the order
+  and finiteness arguments for formal series. Induction on factorials
+  supplies the estimates for the multiplicity of a prime.
+  Integer factorization, a wider prime interval, a binomial estimate
+  for the logarithmic sum and direct unit tests replace library imports.
+  Takagi/Coefficients.lean implements coefficient tables with polynomial
+  truncations, finite convolutions and continuous linear substitutions.
+  The finite row substitution proof uses the API of Mathlib's
+  RingTheory/MvPowerSeries/Rename.lean by Riccardo Brasca and Bingyu Xia
+  (2026, Apache 2.0). The right block of coefficients is read directly.
