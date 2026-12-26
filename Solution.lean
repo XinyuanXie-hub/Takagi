@@ -1,10 +1,8 @@
 import Takagi.Contour
-import Mathlib.LinearAlgebra.Lagrange
-import Mathlib.Analysis.Complex.LocallyUniformLimit
-import Mathlib.Analysis.Complex.TaylorSeries
-import Mathlib.Analysis.SpecialFunctions.Complex.LogBounds
+import Takagi.Newman
+import Takagi.Mesh
+import Mathlib.Analysis.Calculus.Deriv.Polynomial
 import Mathlib.Analysis.SpecialFunctions.Log.Base
-import Mathlib.MeasureTheory.Function.ContinuousMapDense
 import Takagi.Coefficients
 
 set_option linter.all false
@@ -20,10 +18,15 @@ The target is `Takagi.theorem_10_1` at the end of this file.
 a real triangular system and the unconditional estimate for ε ≥ 1/2.
 `Takagi.Contour` proves the remaining implication by complex analysis, using
 the fractional-part integral of `Takagi.RightZeta` and the jumps of X.
+The explicit weight 1 - (n/N)^N costs at most two in the partial sum.
+`Takagi.Newman` supplies the local prime estimate by integrating on rectangles.
 
 This file proves the zero-free condition for that integral. It still uses
 prime factorizations and the tensor argument. The formal series operations
-are derived coefficientwise from polynomials in `Takagi.Coefficients`.
+are checked by finite polynomial truncation in `Takagi.Coefficients`.
+The simultaneous approximation in `Takagi.Mesh` uses real Euclidean geometry.
+The prime estimates use finite sieves and their derivatives. Circle integration
+selects the needed coefficient from finite polynomials in `Disk.Poles`.
 
 This is a merged and modified source distribution. File labels record the
 origins of sections. See NOTICE and notices/ for attribution and licensing.
@@ -665,53 +668,6 @@ end AnalyticOnNhd
 end
 end
 
--- Adapted from Mathlib.Analysis.Complex.Liouville (Mathlib v4.36.0), selected declarations and adapted proofs.
-section
-/-
-Copyright (c) 2022 Yury Kudryashov. All rights reserved.
-Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Yury Kudryashov
--/
-
-section
-
-open Asymptotics Bornology Filter Function Metric Polynomial Set TopologicalSpace
-
-open scoped Topology Filter NNReal Real
-
-universe u v
-
-variable {E : Type u} [NormedAddCommGroup E] [NormedSpace ℂ E] {F : Type v} [NormedAddCommGroup F]
-  [NormedSpace ℂ F]
-
-namespace Complex
-
-theorem norm_iteratedDeriv_le_of_forall_mem_sphere_norm_le [CompleteSpace F] {c : ℂ} {R C : ℝ}
-    {f : ℂ → F} (n : ℕ) (hR : 0 < R) (hf : DiffContOnCl ℂ f (ball c R))
-    (hC : ∀ z ∈ sphere c R, ‖f z‖ ≤ C) :
-    ‖iteratedDeriv n f c‖ ≤ n.factorial * C / R ^ n := by
-  have hp (z) (hz : z ∈ sphere c R) : ‖(z - c)⁻¹ ^ (n + 1) • f z‖ ≤ C / (R ^ n * R) := by
-    simpa [norm_smul, norm_pow, norm_inv, ← div_eq_inv_mul, mem_sphere_iff_norm.1 hz] using!
-      (div_le_div_iff_of_pos_right (mul_pos (pow_pos hR n) hR)).2 (hC z hz)
-  have hq : iteratedDeriv n f c = n.factorial • (2 * π * I)⁻¹ •
-    ∮ z in C(c, R), (z - c)⁻¹ ^ (n + 1) • f z := by
-    have : (2 * π * I / n.factorial) ≠ 0 := by simp [Nat.factorial_ne_zero]
-    rw [← inv_smul_smul₀ this (iteratedDeriv n f c), inv_div, div_eq_inv_mul, mul_comm,
-      ← nsmul_eq_mul, smul_assoc]
-    simp [← DiffContOnCl.circleIntegral_one_div_sub_center_pow_smul hR n hf]
-  calc
-    ‖iteratedDeriv n f c‖ = ‖n.factorial • (2 * π * I)⁻¹ •
-      ∮ z in C(c, R), (z - c)⁻¹ ^ (n + 1) • f z‖ := by rw [hq]
-    _ ≤ n.factorial * (R * (C / (R ^ (n + 1)))) := by
-      rw [RCLike.norm_nsmul (K := ℂ), nsmul_eq_mul, mul_le_mul_iff_right₀ (by positivity)]
-      exact circleIntegral.norm_two_pi_i_inv_smul_integral_le_of_norm_le_const hR.le hp
-    _ = n.factorial * C / R ^ n := by
-      grind
-
-end Complex
-end
-end
-
 -- Adapted from Mathlib.Analysis.Convex.Extreme (Mathlib v4.36.0), selected declarations and adapted proofs.
 section
 /-
@@ -803,257 +759,6 @@ theorem extremePoints_convexHull_subset : (convexHull 𝕜 A).extremePoints 𝕜
     hx.1).2 rfl
 
 end LinearOrderedRing
-end
-end
-
--- Adapted from Mathlib.Analysis.Fourier.Convolution (Mathlib v4.36.0), selected declarations and adapted proofs.
-section
-/-
-Copyright (c) 2025 Moritz Doll. All rights reserved.
-Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Moritz Doll
--/
-
-section
-
-variable {𝕜 R E F F₁ F₂ F₃ : Type*}
-
-namespace Real
-
-open MeasureTheory
-
-open scoped Convolution
-
-variable [NontriviallyNormedField 𝕜] [NormedAddCommGroup E]
-  [NormedAddCommGroup F₁] [NormedAddCommGroup F₂] [NormedAddCommGroup F₃]
-  [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
-  [NormedSpace 𝕜 F₁] [NormedSpace 𝕜 F₂] [NormedSpace 𝕜 F₃]
-
-open FourierTransform
-
-variable [NormedSpace ℂ F₃]
-
-theorem fourier_bilin_convolution_eq_integral (B : F₁ →L[𝕜] F₂ →L[𝕜] F₃) {f₁ : E → F₁} {f₂ : E → F₂}
-    (hf₁ : Integrable f₁) (hf₂ : Integrable f₂) (ξ : E) :
-    𝓕 (f₁ ⋆[B] f₂) ξ = ∫ y, ∫ x, 𝐞 (-inner ℝ (y + x) ξ) • B (f₁ x) (f₂ y) := calc
-  _ = 𝓕 (f₂ ⋆[B.flip] f₁) ξ := by
-    rw [convolution_flip]
-  _ = ∫ x, 𝐞 (-inner ℝ x ξ) • ∫ y, B (f₁ (x - y)) (f₂ y) := by rfl
-  _ = ∫ x, ∫ y, 𝐞 (-inner ℝ x ξ) • B (f₁ (x - y)) (f₂ y) := by
-    congr
-    ext x
-    simp_rw [Circle.smul_def, integral_smul]
-  _ = ∫ y, ∫ x, 𝐞 (-inner ℝ x ξ) • B (f₁ (x - y)) (f₂ y) := by
-    refine integral_integral_swap ?_
-    have hB := hf₂.convolution_integrand B.flip hf₁
-    refine hB.mono ?_ ?_
-    · exact continuous_fourierChar.comp (by fun_prop) |>.aestronglyMeasurable.smul
-        hB.aestronglyMeasurable
-    · filter_upwards with ⟨x, y⟩ using by simp
-  _ = ∫ y, ∫ x, 𝐞 (-inner ℝ (y + x) ξ) • B (f₁ x) (f₂ y) := by
-    congr
-    ext y
-    -- Linear change of variables
-    convert! integral_sub_right_eq_self _ y (μ := volume)
-    congr
-    simp
-
-variable [CompleteSpace F₁] [CompleteSpace F₂] [CompleteSpace F₃]
-  [NormedSpace ℂ F₁] [NormedSpace ℂ F₂]
-
-open ContinuousLinearMap
-
-theorem fourier_bilin_convolution_eq (B : F₁ →L[ℂ] F₂ →L[ℂ] F₃) {f₁ : E → F₁} {f₂ : E → F₂}
-    (hf₁ : Integrable f₁) (hf₂ : Integrable f₂) (ξ : E) :
-    𝓕 (f₁ ⋆[B] f₂) ξ = B (𝓕 f₁ ξ) (𝓕 f₂ ξ) := calc
-  _ = ∫ y, ∫ x, 𝐞 (-inner ℝ (y + x) ξ) • B (f₁ x) (f₂ y) :=
-    fourier_bilin_convolution_eq_integral B hf₁ hf₂ _
-  _ = ∫ y, ∫ x, 𝐞 (-inner ℝ y ξ) • 𝐞 (-inner ℝ x ξ) • B (f₁ x) (f₂ y) := by
-    simp_rw [inner_add_left, neg_add, AddChar.map_add_eq_mul, smul_smul]
-  _ = ∫ y, (∫ x, B (𝐞 (-inner ℝ x ξ) • f₁ x)) (𝐞 (-inner ℝ y ξ) • f₂ y) := by
-    congr with y
-    have : Integrable (fun x ↦ (𝐞 (-inner ℝ x ξ) : ℂ) • B (f₁ x)) volume := by
-      simpa [Circle.smul_def] using
-        (Real.fourierIntegral_convergent_iff ξ).2 (B.integrable_comp hf₁)
-    simp [Circle.smul_def, MeasureTheory.integral_smul, integral_apply this (f₂ y)]
-  _ = B (∫ x, 𝐞 (-inner ℝ x ξ) • f₁ x) (∫ y, 𝐞 (-inner ℝ y ξ) • f₂ y) := by
-    rw [← integral_comp_comm _ (by simpa using hf₂), ← integral_comp_comm _ (by simpa using hf₁)]
-
-variable [NormedRing R] [NormedSpace ℂ R] [IsScalarTower ℂ R R] [SMulCommClass ℂ R R]
-  [CompleteSpace R]
-
-theorem fourier_mul_convolution_eq {f₁ : E → R} {f₂ : E → R}
-    (hf₁ : Integrable f₁) (hf₂ : Integrable f₂) (ξ : E) :
-    𝓕 (f₁ ⋆[mul ℂ R] f₂) ξ = (𝓕 f₁ ξ) * (𝓕 f₂ ξ) :=
-  fourier_bilin_convolution_eq (mul ℂ R) hf₁ hf₂ ξ
-
-end Real
-end
-end
-
--- Adapted from Mathlib.Analysis.Fourier.RiemannLebesgueLemma (Mathlib v4.36.0), selected declarations and adapted proofs.
-section
-/-
-Copyright (c) 2022 David Loeffler. All rights reserved.
-Released under Apache 2.0 license as described in the file LICENSE.
-Authors: David Loeffler
--/
-
-section
-
-open MeasureTheory Filter Complex Set Module
-
-open scoped Filter Topology Real ENNReal FourierTransform RealInnerProductSpace NNReal
-
-variable {E V : Type*} [NormedAddCommGroup E] [NormedSpace ℂ E] {f : V → E}
-
-section InnerProductSpace
-
-variable [NormedAddCommGroup V] [MeasurableSpace V] [BorelSpace V] [InnerProductSpace ℝ V]
-  [FiniteDimensional ℝ V]
-
-local notation3 "i" => fun (w : V) => (1 / (2 * ‖w‖ ^ 2) : ℝ) • w
-
-theorem fourierIntegral_half_period_translate {w : V} (hw : w ≠ 0) :
-    (∫ v : V, 𝐞 (-⟪v, w⟫) • f (v + i w)) = -∫ v : V, 𝐞 (-⟪v, w⟫) • f v := by
-  have hiw : ⟪i w, w⟫ = 1 / 2 := by
-    rw [inner_smul_left, inner_self_eq_norm_sq_to_K, RCLike.ofReal_real_eq_id, id,
-      RCLike.conj_to_real, ← div_div, div_mul_cancel₀]
-    rwa [Ne, sq_eq_zero_iff, norm_eq_zero]
-  have :
-    (fun v : V => 𝐞 (-⟪v, w⟫) • f (v + i w)) =
-      fun v : V => (fun x : V => -(𝐞 (-⟪x, w⟫) • f x)) (v + i w) := by
-    ext1 v
-    simp_rw [inner_add_left, hiw, Circle.smul_def, Real.fourierChar_apply, neg_add, mul_add,
-      ofReal_add, add_mul, exp_add]
-    match_scalars
-    have H : exp (- (π * I)) = (-1)⁻¹ := by rw [exp_neg, exp_pi_mul_I]
-    linear_combination (norm := ring_nf) cexp (-2 * π * ⟪v, w⟫ * I) * H
-  rw [this, integral_add_right_eq_self (fun (x : V) ↦ -(𝐞 (-⟪x, w⟫) • f x))
-        ((fun w ↦ (1 / (2 * ‖w‖ ^ (2 : ℕ))) • w) w)]
-  simp only [integral_neg]
-
-theorem fourierIntegral_eq_half_sub_half_period_translate {w : V} (hw : w ≠ 0)
-    (hf : Integrable f) :
-    ∫ v : V, 𝐞 (-⟪v, w⟫) • f v = (1 / (2 : ℂ)) • ∫ v : V, 𝐞 (-⟪v, w⟫) • (f v - f (v + i w)) := by
-  simp_rw [smul_sub]
-  rw [integral_sub, fourierIntegral_half_period_translate hw, sub_eq_add_neg, neg_neg, ←
-    two_smul ℂ _, ← @smul_assoc _ _ _ _ _ _ (IsScalarTower.left ℂ), smul_eq_mul]
-  · simp
-  exacts [(Real.fourierIntegral_convergent_iff w).2 hf,
-    (Real.fourierIntegral_convergent_iff w).2 (hf.comp_add_right _)]
-
-theorem tendsto_integral_exp_inner_smul_cocompact_of_continuous_compact_support (hf1 : Continuous f)
-    (hf2 : HasCompactSupport f) :
-    Tendsto (fun w : V => ∫ v : V, 𝐞 (-⟪v, w⟫) • f v) (cocompact V) (𝓝 0) := by
-  refine NormedAddGroup.tendsto_nhds_zero.mpr fun ε hε => ?_
-  suffices ∃ T : ℝ, ∀ w : V, T ≤ ‖w‖ → ‖∫ v : V, 𝐞 (-⟪v, w⟫) • f v‖ < ε by
-    simp_rw [← comap_dist_left_atTop_eq_cocompact (0 : V), eventually_comap, eventually_atTop,
-      dist_eq_norm', sub_zero]
-    exact
-      let ⟨T, hT⟩ := this
-      ⟨T, fun b hb v hv => hT v (hv.symm ▸ hb)⟩
-  obtain ⟨R, -, hR_bd⟩ : ∃ R : ℝ, 0 < R ∧ ∀ x : V, R ≤ ‖x‖ → f x = 0 := hf2.exists_pos_le_norm
-  let A := {v : V | ‖v‖ ≤ R + 1}
-  have mA : MeasurableSet A := by
-    suffices A = Metric.closedBall (0 : V) (R + 1) by
-      rw [this]
-      exact Metric.isClosed_closedBall.measurableSet
-    simp_rw [A, Metric.closedBall, dist_eq_norm, sub_zero]
-  obtain ⟨B, hB_pos, hB_vol⟩ : ∃ B : ℝ≥0, 0 < B ∧ volume A ≤ B := by
-    have hc : IsCompact A := by
-      simpa only [Metric.closedBall, dist_eq_norm, sub_zero] using isCompact_closedBall (0 : V) _
-    let B₀ := volume A
-    replace hc : B₀ < ⊤ := hc.measure_lt_top
-    refine ⟨B₀.toNNReal + 1, add_pos_of_nonneg_of_pos B₀.toNNReal.coe_nonneg one_pos, ?_⟩
-    rw [ENNReal.coe_add, ENNReal.coe_one, ENNReal.coe_toNNReal hc.ne]
-    exact le_self_add
-  --* Use uniform continuity to choose δ such that `‖x - y‖ < δ` implies `‖f x - f y‖ < ε / B`.
-  obtain ⟨δ, hδ1, hδ2⟩ :=
-    Metric.uniformContinuous_iff.mp (hf2.uniformContinuous_of_continuous hf1) (ε / B)
-      (div_pos hε hB_pos)
-  refine ⟨1 / 2 + 1 / (2 * δ), fun w hw_bd => ?_⟩
-  have hw_ne : w ≠ 0 := by
-    contrapose! hw_bd; rw [hw_bd, norm_zero]
-    exact add_pos one_half_pos (one_div_pos.mpr <| mul_pos two_pos hδ1)
-  have hw'_nm : ‖i w‖ = 1 / (2 * ‖w‖) := by
-    rw [norm_smul, norm_div, Real.norm_of_nonneg (mul_nonneg two_pos.le <| sq_nonneg _), norm_one,
-      sq, ← div_div, ← div_div, ← div_div, div_mul_cancel₀ _ (norm_eq_zero.not.mpr hw_ne)]
-  --* Rewrite integral in terms of `f v - f (v + w')`.
-  have : ‖(1 / 2 : ℂ)‖ = 2⁻¹ := by simp
-  rw [fourierIntegral_eq_half_sub_half_period_translate hw_ne
-      (hf1.integrable_of_hasCompactSupport hf2),
-    norm_smul, this, inv_mul_eq_div, div_lt_iff₀' two_pos]
-  refine lt_of_le_of_lt (norm_integral_le_integral_norm _) ?_
-  simp_rw [Circle.norm_smul]
-  --* Show integral can be taken over A only.
-  have int_A : ∫ v : V, ‖f v - f (v + i w)‖ = ∫ v in A, ‖f v - f (v + i w)‖ := by
-    refine (setIntegral_eq_integral_of_forall_compl_eq_zero fun v hv => ?_).symm
-    dsimp only [A] at hv
-    simp only [mem_ofPred, not_le] at hv
-    rw [hR_bd v _, hR_bd (v + i w) _, sub_zero, norm_zero]
-    · rw [← sub_neg_eq_add]
-      refine le_trans ?_ (norm_sub_norm_le _ _)
-      rw [le_sub_iff_add_le, norm_neg]
-      refine le_trans ?_ hv.le
-      rw [add_le_add_iff_left, hw'_nm, ← div_div]
-      refine (div_le_one <| norm_pos_iff.mpr hw_ne).mpr ?_
-      refine le_trans (le_add_of_nonneg_right <| one_div_nonneg.mpr <| ?_) hw_bd
-      exact (mul_pos (zero_lt_two' ℝ) hδ1).le
-    · exact (le_add_of_nonneg_right zero_le_one).trans hv.le
-  rw [int_A]; clear int_A
-  --* Bound integral using fact that `‖f v - f (v + w')‖` is small.
-  have bdA : ∀ v : V, v ∈ A → ‖‖f v - f (v + i w)‖‖ ≤ ε / B := by
-    simp_rw [norm_norm]
-    simp_rw [dist_eq_norm] at hδ2
-    refine fun x _ => (hδ2 ?_).le
-    rw [sub_add_cancel_left, norm_neg, hw'_nm, ← div_div, div_lt_iff₀ (norm_pos_iff.mpr hw_ne), ←
-      div_lt_iff₀' hδ1, div_div]
-    exact (lt_add_of_pos_left _ one_half_pos).trans_le hw_bd
-  have bdA2 := norm_setIntegral_le_of_norm_le_const (hB_vol.trans_lt ENNReal.coe_lt_top) bdA
-  have : ‖_‖ = ∫ v : V in A, ‖f v - f (v + i w)‖ :=
-    Real.norm_of_nonneg (setIntegral_nonneg mA fun x _ => norm_nonneg _)
-  rw [this] at bdA2
-  refine bdA2.trans_lt ?_
-  rw [div_mul_eq_mul_div, div_lt_iff₀ (NNReal.coe_pos.mpr hB_pos), mul_comm (2 : ℝ), mul_assoc,
-    mul_lt_mul_iff_right₀ hε]
-  refine (ENNReal.toReal_mono ENNReal.coe_ne_top hB_vol).trans_lt ?_
-  rw [ENNReal.coe_toReal, two_mul]
-  exact lt_add_of_pos_left _ hB_pos
-
-variable (f)
-
-theorem tendsto_integral_exp_inner_smul_cocompact :
-    Tendsto (fun w : V => ∫ v, 𝐞 (-⟪v, w⟫) • f v) (cocompact V) (𝓝 0) := by
-  by_cases hfi : Integrable f; swap
-  · convert! tendsto_const_nhds (x := (0 : E)) with w
-    apply integral_undef
-    rwa [Real.fourierIntegral_convergent_iff]
-  refine Metric.tendsto_nhds.mpr fun ε hε => ?_
-  obtain ⟨g, hg_supp, hfg, hg_cont, -⟩ :=
-    hfi.exists_hasCompactSupport_integral_sub_le (div_pos hε two_pos)
-  refine
-    ((Metric.tendsto_nhds.mp
-            (tendsto_integral_exp_inner_smul_cocompact_of_continuous_compact_support hg_cont
-              hg_supp))
-          _ (div_pos hε two_pos)).mp
-      (Eventually.of_forall fun w hI => ?_)
-  rw [dist_eq_norm] at hI ⊢
-  have : ‖(∫ v, 𝐞 (-⟪v, w⟫) • f v) - ∫ v, 𝐞 (-⟪v, w⟫) • g v‖ ≤ ε / 2 := by
-    refine le_trans ?_ hfg
-    simp_rw [← integral_sub ((Real.fourierIntegral_convergent_iff w).2 hfi)
-      ((Real.fourierIntegral_convergent_iff w).2 (hg_cont.integrable_of_hasCompactSupport hg_supp)),
-      ← smul_sub, ← Pi.sub_apply]
-    exact Real.norm_fourier_le_integral_norm (f - g) w
-  replace := add_lt_add_of_le_of_lt this hI
-  rw [add_halves] at this
-  refine ((le_of_eq ?_).trans (norm_add_le _ _)).trans_lt this
-  simp only [sub_zero, sub_add_cancel]
-
-theorem Real.zero_at_infty_fourier (f : ℝ → E) : Tendsto (𝓕 f) (cocompact ℝ) (𝓝 0) :=
-  tendsto_integral_exp_inner_smul_cocompact f
-
-end InnerProductSpace
 end
 end
 
@@ -5798,7 +5503,7 @@ lemma Mirror.add (a : Mirror f g) (b : Mirror h k) : Mirror (f+h) (g+k) := by
 
 lemma Mirror.sub (a : Mirror f g) (b : Mirror h k) : Mirror (f-h) (g-k) := by
   intro m
-  rw [coeff_sub,coeff_sub]
+  simp only [AddMonoidAlgebra.coeff_sub,Finsupp.sub_apply]
   exact (a m).sub (b m)
 
 lemma Mirror.mul (a : Mirror f g) (b : Mirror h k) : Mirror (f*h) (g*k) := by
@@ -6286,8 +5991,12 @@ lemma matched (s t : State) (hs : weight s ≤ N) (ht : weight t ≤ N)
 
 open Matrix
 
+/-- Each row evaluates the homogeneous monomials of degree n − 1 at a pair of coordinates. -/
+private def powerRows {R : Type} [CommRing R] {n : ℕ} (u v : Fin n → R) :
+    Matrix (Fin n) (Fin n) R := .of fun i j => u i ^ j.val * v i ^ j.rev.val
+
 noncomputable def delta (N : ℕ) (R : Type) [CommRing R] (rev : Bool) : MvPolynomial (Fin N) R :=
-  (projVandermonde (if rev then 1 else X) (if rev then X else 1)).det
+  (powerRows (if rev then 1 else X) (if rev then X else 1)).det
 
 /-
 Copyright (c) 2020 Anne Baanen. All rights reserved.
@@ -6298,30 +6007,31 @@ so the column operations and cofactor expansion work directly over a commutative
 -/
 /-- Remove a first row with second projective coordinate one, without division. -/
 private lemma strip {R : Type} [CommRing R] {n : ℕ} (v w : Fin (n + 1) → R) (hw : w 0 = 1) :
-    (projVandermonde v w).det =
+    (powerRows v w).det =
       (∏ i : Fin n, (v i.succ - v 0 * w i.succ)) *
-        (projVandermonde (v ∘ Fin.succ) (w ∘ Fin.succ)).det := by
+        (powerRows (v ∘ Fin.succ) (w ∘ Fin.succ)).det := by
   let W : Matrix (Fin (n + 1)) (Fin (n + 1)) R := .of fun i ↦
-    Fin.cons (projVandermonde v w i 0)
-      (fun j ↦ projVandermonde v w i j.succ - v 0 * projVandermonde v w i j.castSucc)
+    Fin.cons (powerRows v w i 0)
+      (fun j ↦ powerRows v w i j.succ - v 0 * powerRows v w i j.castSucc)
   have hW : W.submatrix Fin.succ Fin.succ = .of fun i j ↦
-      (v i.succ - v 0 * w i.succ) * projVandermonde (v ∘ Fin.succ) (w ∘ Fin.succ) i j := by
+      (v i.succ - v 0 * w i.succ) * powerRows (v ∘ Fin.succ) (w ∘ Fin.succ) i j := by
     ext i j
-    simp [W, projVandermonde_apply, Fin.rev_succ, Fin.rev_castSucc]
+    simp only [W, powerRows, submatrix_apply, Matrix.of_apply, Fin.cons_succ,
+      Fin.rev_succ, Fin.rev_castSucc, Fin.val_succ, Fin.coe_castSucc, Function.comp_apply]
     ring
   rw [det_eq_of_forall_col_eq_smul_add_pred (B := W) (c := fun _ ↦ v 0) (by simp [W])
     (fun i j ↦ by simp [W]), det_succ_row_zero, Finset.sum_eq_single 0 _ (by simp)]
   · rw [Fin.succAbove_zero, hW, det_mul_column]
-    simp [W, projVandermonde_apply, hw]
+    simp [W, powerRows, Matrix.of_apply, hw]
   · intro j _ hj
     obtain ⟨k, rfl⟩ := j.eq_succ_of_ne_zero hj
     have hz : W 0 k.succ = 0 := by
-      simp [W, projVandermonde_apply, hw, pow_succ, mul_comm]
+      simp [W, powerRows, Matrix.of_apply, hw, pow_succ, mul_comm]
     rw [hz, mul_zero, zero_mul]
 
 private lemma asCast {R : Type} [CommRing R] {n m : ℕ} (v w : Fin n → R) (h : m = n) :
-    (projVandermonde (v ∘ Fin.cast h) (w ∘ Fin.cast h)).det =
-    (projVandermonde v w).det := by
+    (powerRows (v ∘ Fin.cast h) (w ∘ Fin.cast h)).det =
+    (powerRows v w).det := by
   subst m
   rfl
 
@@ -6347,8 +6057,8 @@ private lemma front {R : Type} {n m : ℕ} (x : Fin (n+1) → R) (u : Fin m → 
 
 private lemma mergeRows {R : Type} [CommRing R] {m n : ℕ}
     (x : Fin n → R) (u v : Fin m → R) :
-    (projVandermonde (Fin.append x u) (Fin.append 1 v)).det =
-      (∏ i, ∏ j, (u j-x i*v j)) * (projVandermonde x 1).det * (projVandermonde u v).det := by
+    (powerRows (Fin.append x u) (Fin.append 1 v)).det =
+      (∏ i, ∏ j, (u j-x i*v j)) * (powerRows x 1).det * (powerRows u v).det := by
   induction n with
   | zero =>
     rw [Fin.append_left_nil x u rfl, Fin.append_left_nil _ v rfl, asCast]
@@ -6364,18 +6074,19 @@ private lemma mergeRows {R : Type} [CommRing R] {m n : ℕ}
     ac_rfl
 
 private lemma merge {R : Type} [CommRing R] (x y : Fin N → R) :
-    (projVandermonde (Fin.append x 1) (Fin.append 1 y)).det =
+    (powerRows (Fin.append x 1) (Fin.append 1 y)).det =
       (∏ i, ∏ j, (1-x i*y j)) *
-        (projVandermonde x 1).det * (projVandermonde 1 y).det :=
+        (powerRows x 1).det * (powerRows 1 y).det :=
   mergeRows x 1 y
 
 private lemma twice (N : ℕ) :
     kernel N * delta N (MvPolynomial (Fin N) ℤ) false * C (delta N ℤ true) =
-    (projVandermonde (Fin.append (X : Fin N → Rows N) 1) (Fin.append 1 fun j : Fin N => C (X j))).det := by
+    (powerRows (Fin.append (X : Fin N → Rows N) 1) (Fin.append 1 fun j : Fin N => C (X j))).det := by
   rw [merge]
-  simp only [kernel,delta,Bool.false_eq_true,↓reduceIte,RingHom.map_det,← projVandermonde_map,
-    Pi.one_apply,map_one]
-  rfl
+  simp only [kernel, delta, Bool.false_eq_true, ↓reduceIte, RingHom.map_det]
+  congr 2
+  ext i j
+  simp [powerRows]
 
 
 private lemma word {R : Type} [CommSemiring R] (f : Fin N → ℕ) :
@@ -6395,7 +6106,7 @@ private lemma delta_sum {R : Type} [CommRing R] (rev : Bool) :
   refine sum_congr rfl fun f _ => ?_
   rw [zsmul_eq_mul]
   congr 1
-  cases rev <;> simp only [transpose_apply,projVandermonde_apply,Pi.one_apply,
+  cases rev <;> simp only [transpose_apply,powerRows, Matrix.of_apply,Pi.one_apply,
     Bool.false_eq_true,↓reduceIte,one_pow,one_mul,mul_one,expo] <;> exact word _
 
 private lemma combined (N : ℕ) :
@@ -6405,7 +6116,7 @@ private lemma combined (N : ℕ) :
   refine sum_congr rfl fun f _ => ?_
   rw [zsmul_eq_mul]
   congr 1
-  simp only [Fin.prod_univ_add,transpose_apply,projVandermonde_apply,Fin.append_left,
+  simp only [Fin.prod_univ_add,transpose_apply,powerRows, Matrix.of_apply,Fin.append_left,
     Fin.append_right, Pi.one_apply,one_pow,one_mul,mul_one,← map_pow,← map_prod]
   rw [word,word,mul_comm,C_mul_monomial,mul_one]
   rfl
@@ -6586,7 +6297,7 @@ private lemma discard {H : ℕ} {L : Reader (Fin N)} (h : H ≤ N) (b : bounded 
       rw [Finsupp.degree_single] at this
       exact (Nat.not_succ_le_self N) (this.trans ((b _ ha).trans h))
     dsimp only
-    rw [mul_sub,mul_one,coeff_sub,X_pow_eq_monomial,coeff_mul_monomial',ite_eq_right no,sub_zero]
+    rw [mul_sub,mul_one,AddMonoidAlgebra.coeff_sub,Finsupp.sub_apply,X_pow_eq_monomial,coeff_mul_monomial',ite_eq_right no,sub_zero]
   have many (q : MvPolynomial (Fin N) S) :
       read L (q * ∏ j, (1-X j^(N+1))) = read L q := by
     induction (univ : Finset (Fin N)) using Finset.induction_on generalizing q with
@@ -7323,7 +7034,7 @@ theorem read_mul : read (p*q) = times (read p) (read q) := by
 
 theorem read_neg : read (-p) = -read p := by
   funext a k
-  simp only [read,coeff_neg,Polynomial.coeff_neg,Pi.neg_apply]
+  simp only [read,AddMonoidAlgebra.coeff_neg,Finsupp.neg_apply,Polynomial.coeff_neg,Pi.neg_apply]
 
 theorem read_add : read (p+q) = read p + read q := by
   funext a k
@@ -7331,7 +7042,7 @@ theorem read_add : read (p+q) = read p + read q := by
 
 theorem read_sub : read (p-q) = read p - read q := by
   funext a k
-  simp only [read,coeff_sub,Polynomial.coeff_sub,Pi.sub_apply]
+  simp only [read,AddMonoidAlgebra.coeff_sub,Finsupp.sub_apply,Polynomial.coeff_sub,Pi.sub_apply]
 
 theorem read_sum (s : Finset I) (f : I → Wing N) :
     read (∑ i ∈ s, f i) = ∑ i ∈ s, read (f i) := by
@@ -15969,10 +15680,27 @@ private theorem L_eq (b : Bool) (x : ℝ) : L b x = Real.log x / den b := by
 
 variable {b : Bool} {x y : ℝ}
 
+/-- Sandwich 2 between two rational powers and use the tangent line at 1.
+Only the two indicated decimal places are needed for the estimates below. -/
+private theorem log_two_bounds : 69 / 100 < Real.log 2 ∧ Real.log 2 < 70 / 100 := by
+  constructor
+  · have h := Real.log_lt_log (by positivity : 0 < ((12800 / 12731 : ℝ) ^ 128))
+      (show (12800 / 12731 : ℝ) ^ 128 < 2 by norm_num)
+    rw [Real.log_pow] at h
+    have lo := Real.one_sub_inv_le_log_of_pos (show 0 < (12800 / 12731 : ℝ) by norm_num)
+    norm_num at h lo
+    linarith
+  · have h := Real.log_lt_log (by norm_num : (0 : ℝ) < 2)
+      (show 2 < (1287 / 1280 : ℝ) ^ 128 by norm_num)
+    rw [Real.log_pow] at h
+    have hi := Real.log_le_sub_one_of_pos (show 0 < (1287 / 1280 : ℝ) by norm_num)
+    norm_num at h hi
+    linarith
+
 private theorem den_ge (b : Bool) : 69 / 100 < den b := by
   cases b
   · norm_num [den]
-  · simpa [den] using lt_trans (by norm_num) Real.log_two_gt_d9
+  · simpa [den] using log_two_bounds.1
 
 private theorem den_pos (b : Bool) : 0 < den b := lt_trans (by norm_num) (den_ge b)
 
@@ -16040,7 +15768,7 @@ private theorem L_bound (hx : 0 ≤ x) : 65536 * L b x < x + 1048576 := by
   rw [← mul_div_assoc]
   apply (div_lt_iff₀ (den_pos _)).mpr
   push_cast at hlog
-  nlinarith [den_ge b, Real.log_two_lt_d9]
+  nlinarith [den_ge b, log_two_bounds.2]
 
 private theorem L_small (hx : 0 ≤ x) : 4 * L b x < x + 8 := by
   rcases eq_or_lt_of_le hx with h|h
@@ -16051,7 +15779,7 @@ private theorem L_small (hx : 0 ≤ x) : 4 * L b x < x + 8 := by
   rw [← mul_div_assoc]
   apply (div_lt_iff₀ (den_pos _)).mpr
   push_cast at hlog
-  nlinarith [den_ge b, Real.log_two_lt_d9]
+  nlinarith [den_ge b, log_two_bounds.2]
 
 -- The shape of the following lemmas is used by a light-weight rule parser.
 section
@@ -16353,7 +16081,7 @@ end Scale
 theorem log_two_false :
     69 ⋆ₗ 1 < 100 ⋆ₗ L false 2 ∧ 100 ⋆ₗ L false 2 < 70 ⋆ₗ 1 := by
   simp [RealTerm.scale, L_eq, den]
-  constructor <;> linarith [Real.log_two_gt_d9, Real.log_two_lt_d9]
+  constructor <;> linarith [log_two_bounds.1, log_two_bounds.2]
 
 theorem real_log_false (x : ℝ) : Real.log x = L false x := by simp [L_eq, den]
 -- In binary mode define the constant via `Real.log 2`, including the log₂ relation 1·c=c.
@@ -35735,15 +35463,6 @@ theorem right_on_basis (c : J) (i : Index L) :
     takeRight R L c (basis R L i) = MvPolynomial.X (idOf c i) := by
   simp only [takeRight,Module.Basis.constr_basis]
 
-theorem bounded (c : J) (i : Index L) {k : ℕ} (hk : k ∈ (basis R L i).vars) :
-    k < idOf c i := by
-  apply id_after
-  simp only [basis, Module.Basis.smulTower_apply, coe_basisMonomials,
-    MvPolynomial.smul_monomial,smul_eq_mul,mul_one] at hk
-  by_cases h : Pi.basisFun R L i.1 = 0
-  · simp [h] at hk
-  · rwa [vars_monomial h] at hk
-
 def coeffAt {S : Scene T} (q : S.I) : (L → R) →ₐ[R] Signal R q.1.M (S.Y q) where
   toFun x := Signal.C (x ∘ q.1.c)
   map_zero' := map_zero Signal.C
@@ -35762,6 +35481,19 @@ abbrev evaluate {S : Scene T} (z : ℕ → S.Val) (q : S.I) :
 
 def valAt {S : Scene T} (z : ℕ → S.Val) (f : Form R L) : S.Val :=
   fun q => evaluate z q f
+
+omit [Encodable L] in
+/-- For a basis monomial only the exponent support enters evaluation. -/
+theorem same {z w : ℕ → S.Val} (i : Index L) (h : ∀ k ∈ i.2.support, z k = w k) :
+    valAt z (basis R L i) = valAt w (basis R L i) := by
+  funext q
+  let g : (L → R) →+* Signal R q.1.M (S.Y q) := (coeffAt q).toRingHom
+  change eval₂Hom g (fun k => z k q) (basis R L i) =
+    eval₂Hom g (fun k => w k q) (basis R L i)
+  simp only [basis, Module.Basis.smulTower_apply, coe_basisMonomials,
+    MvPolynomial.smul_monomial, smul_eq_mul, mul_one, eval₂Hom_monomial, Finsupp.prod]
+  congr 1
+  exact Finset.prod_congr rfl fun k hk => by rw [h k hk]
 
 omit [Fintype L] [Encodable L]
 
@@ -35788,14 +35520,6 @@ theorem compatible {z : ℕ → S.Val} (h : Refines U S) (f : Form R L) :
   | mul_X f k a =>
     rw [map_mul, a,map_mul,map_mul]
     simp only [evaluate, aevalTower_X,Refines.lift]
-
-theorem same {z w : ℕ → S.Val} (f : Form R L) (h : ∀ k ∈ f.vars, z k = w k) :
-    valAt z f = valAt w f := by
-  funext q
-  let g : (L → R) →+* Signal R q.1.M (S.Y q) := (coeffAt q).toRingHom
-  change eval₂Hom g (fun k => z k q) f = eval₂Hom g (fun k => w k q) f
-  apply eval₂Hom_congr' rfl _ rfl
-  exact fun k hk _ => congrFun (h k hk) q
 
 end Tables
 end OAI.NumberTheory.ExtendedRiemannHypothesis.FiniteCuts
@@ -35837,7 +35561,7 @@ theorem earlier (h : Refines U S) {v : U.Val} (c : J) (i : Index L) (hn : idOf c
   rw [← compatible]
   apply same
   intro k hk
-  simp [(lt_of_lt_of_le (bounded c i hk) hn).ne]
+  simp [(lt_of_lt_of_le (id_after c i hk) hn).ne]
 
 theorem Ready.step (r : Ready S p m lines z n) (c : J) (i : Index L) (eq : idOf c i = n)
     (h : Refines U S) {u v : U.Val}
@@ -58196,7 +57920,11 @@ namespace L1Aux
 def addNorm : AddGroupSeminorm (MvPolynomial σ R) where
   toFun p := ∑ d ∈ p.support, v (coeff d p) * radiusWeight r d
   map_zero' := by simp
-  neg' p := by simp [map_neg_eq_map]
+  neg' p := by
+    have h : (-p).support = p.support := by
+      ext d
+      simp only [mem_support_iff, AddMonoidAlgebra.coeff_neg, Finsupp.neg_apply, neg_ne_zero]
+    simp only [h, coeff, AddMonoidAlgebra.coeff_neg, Finsupp.neg_apply, map_neg_eq_map]
   add_le' p q := by
     classical
     let s := p.support ∪ q.support
@@ -61386,6 +61114,74 @@ open Finset Polynomial
 
 namespace OAI.NumberTheory.ExtendedRiemannHypothesis.Activation.Extraction
 
+/-- The polynomial which selects one node among the points of s. -/
+noncomputable def selector {F A : Type*} [Field F] [DecidableEq A]
+    (s : Finset A) (f : A → F) (b : A) : F[X] :=
+  ∏ j ∈ s.erase b, C (f b - f j)⁻¹ * (X - C (f j))
+
+lemma selector_degree {F A : Type*} [Field F] [DecidableEq A]
+    {s : Finset A} (f : A → F) {b : A} (hb : b ∈ s) :
+    (selector s f b).natDegree ≤ s.card - 1 := by
+  unfold selector
+  refine (natDegree_prod_le _ _).trans ?_
+  refine (Finset.sum_le_sum (g := fun _ => 1) (fun i _ =>
+    (natDegree_C_mul_le _ _).trans_eq (natDegree_X_sub_C _))).trans_eq ?_
+  simp [card_erase_of_mem hb]
+
+lemma selector_eval {F A : Type*} [Field F] [DecidableEq A]
+    {s : Finset A} {f : A → F} (hf : Function.Injective f)
+    {a : A} (ha : a ∈ s) (b : A) :
+    (selector s f b).eval (f a) = if a = b then 1 else 0 := by
+  simp only [selector, eval_prod, eval_mul, eval_C, eval_sub, eval_X]
+  split_ifs with h
+  · subst b
+    refine Finset.prod_eq_one fun j hj => inv_mul_cancel₀ (sub_ne_zero.mpr ?_)
+    exact hf.ne (Finset.mem_erase.mp hj).1.symm
+  · exact Finset.prod_eq_zero (Finset.mem_erase.mpr ⟨h,ha⟩) (by simp)
+
+/-- The columns of selector coefficients are independent by evaluation at the
+nodes. They form a square matrix, so they span all coefficient vectors. -/
+private lemma recover_nodes {F D : Type*} [Field F] [Fintype D] [DecidableEq D]
+    {t : D → F} (ht : Function.Injective t) {p : F[X]}
+    (hd : p.natDegree < Fintype.card D) (x : F) :
+    (∑ i, p.eval (t i) * (selector univ t i).eval x) = p.eval x := by
+  let e := Fintype.equivFin D
+  let c (q : F[X]) (i : D) := q.coeff (e i)
+  let value (u : D → F) (y : F) := ∑ i, u i * y^(e i : ℕ)
+  have expand (q : F[X]) (hq : q.natDegree < Fintype.card D) (y : F) :
+      value (c q) y = q.eval y := by
+    rw [eval_eq_sum_range' hq, Finset.sum_range]
+    exact e.sum_comp (fun n => q.coeff n * y^(n : ℕ))
+  let M : (D → F) →ₗ[F] (D → F) :=
+    { toFun := fun v j => ∑ i, v i * c (selector univ t i) j
+      map_add' := by intros; funext; simp [add_mul, Finset.sum_add_distrib]
+      map_smul' := by intros; funext; simp [Finset.mul_sum, mul_assoc] }
+  have out (v : D → F) (y : F) :
+      value (M v) y = ∑ i, v i * (selector univ t i).eval y := by
+    change (∑ j, (∑ i, v i * c (selector univ t i) j) * y^(e j : ℕ)) = _
+    simp_rw [Finset.sum_mul]
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    have h : (selector univ t i).natDegree < Fintype.card D := by
+      have hcard : 0 < Fintype.card D := Fintype.card_pos_iff.mpr ⟨i⟩
+      simpa only [card_univ] using
+        (selector_degree t (mem_univ i)).trans_lt (Nat.sub_lt (by simpa) zero_lt_one)
+    rw [← expand _ h]
+    unfold value
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun _ _ => mul_assoc _ _ _
+  have read (v : D → F) (j : D) : value (M v) (t j) = v j := by
+    rw [out]
+    simp [selector_eval ht (mem_univ j)]
+  have inj : Function.Injective M := by
+    intro u v h
+    funext j
+    rw [← read u j, h, read]
+  obtain ⟨v,hv⟩ := (LinearMap.injective_iff_surjective.mp inj) (c p)
+  have ev (j : D) : p.eval (t j) = v j := by rw [← expand _ hd, ← hv, read]
+  simp_rw [ev]
+  rw [← out, hv, expand _ hd]
+
 /-- Evaluate one cardinal polynomial directly by field operations. -/
 def cardinalValue {F A : Type*} [Field F] [Fintype A] [DecidableEq A]
     (f : A → F) (b : A) (x : F) : F :=
@@ -61393,8 +61189,8 @@ def cardinalValue {F A : Type*} [Field F] [Fintype A] [DecidableEq A]
 
 private lemma cardinalValue_eval {F A : Type*} [Field F] [Fintype A] [DecidableEq A]
     (f : A → F) (b : A) (x : F) :
-    cardinalValue f b x = (Lagrange.basis univ f b).eval x := by
-  simp only [cardinalValue,Lagrange.basis,Lagrange.basisDivisor,eval_prod,
+    cardinalValue f b x = (selector univ f b).eval x := by
+  simp only [cardinalValue,selector,eval_prod,
     eval_mul,eval_C,eval_sub,eval_X]
 
 /-- The scalar index d is shared across all output coordinates. -/
@@ -61404,46 +61200,6 @@ def decodeGrid {F I A D : Type*} [Field F] [Fintype I] [Fintype A] [Fintype D]
   (∏ i, cardinalValue f (b i) ((s d)⁻¹ * y i)) *
     cardinalValue (fun e => (s e)⁻¹) d 0
 
-/-- Remove a node and divide out its linear factor. This avoids using
-a generic Vandermonde determinant for uniqueness of interpolation. -/
-private lemma nodes_zero {F D : Type*} [Field F] [DecidableEq D]
-    {t : D → F} (ht : Function.Injective t) (S : Finset D) (p : F[X])
-    (hd : p.degree < (#S : WithBot ℕ)) (hz : ∀ i ∈ S, p.eval (t i) = 0) :
-    p = 0 := by
-  induction S using Finset.induction_on generalizing p with
-  | empty =>
-    by_contra hp
-    rw [degree_eq_natDegree hp,card_empty,Nat.cast_zero] at hd
-    exact (WithBot.coe_nonneg.mpr (Nat.zero_le _)).not_gt hd
-  | @insert i S hi ih =>
-    obtain ⟨g, rfl⟩ := (dvd_iff_isRoot (a := t i) (p := p)).2 (hz i (mem_insert_self _ _))
-    by_cases hg : g = 0
-    · rw [hg,mul_zero]
-    have hx := X_sub_C_ne_zero (t i)
-    rw [degree_eq_natDegree (mul_ne_zero hx hg), natDegree_mul hx hg,
-      natDegree_X_sub_C, card_insert_of_notMem hi] at hd
-    have hl : 1 + g.natDegree < S.card + 1 := by exact_mod_cast hd
-    have hd' : g.degree < (#S : WithBot ℕ) := by
-      rw [degree_eq_natDegree hg]
-      exact_mod_cast (show g.natDegree < S.card by omega)
-    have hg' := ih g hd' (by
-      intro j hj
-      have h := hz j (mem_insert_of_mem hj)
-      rw [eval_mul,eval_sub,eval_X,eval_C] at h
-      exact (mul_eq_zero.mp h).resolve_left
-        (sub_ne_zero.mpr (ht.ne (show j ≠ i by rintro rfl; contradiction))))
-    rw [hg',mul_zero]
-
-private lemma recover_nodes {F D : Type*} [Field F] [DecidableEq D]
-    {t : D → F} (ht : Function.Injective t) {S : Finset D} {p : F[X]}
-    (hd : p.degree < (#S : WithBot ℕ)) :
-    p = Lagrange.interpolate S t (fun i => p.eval (t i)) := by
-  apply sub_eq_zero.mp
-  apply nodes_zero ht S
-  · exact (degree_sub_le _ _).trans_lt (max_lt hd (Lagrange.degree_interpolate_lt _ ht.injOn))
-  · intro i hi
-    rw [eval_sub, Lagrange.eval_interpolate_at_node _ ht.injOn hi, sub_self]
-
 theorem decodeGrid_eq {F I A D : Type*} [Field F] [Fintype I] [Fintype A] [Fintype D]
     [DecidableEq A] [DecidableEq D] [DecidableEq (I → A)]
     {f : A → F} (hf : Function.Injective f)
@@ -61451,9 +61207,9 @@ theorem decodeGrid_eq {F I A D : Type*} [Field F] [Fintype I] [Fintype A] [Finty
     (hcard : Fintype.card I * (Fintype.card A - 1) < Fintype.card D)
     (a : I → A) (z : I → F) (b : I → A) :
     (∑ d, decodeGrid f s d (fun i => z i + s d * f (a i)) b) = if a = b then 1 else 0 := by
-  let L := Lagrange.basis univ f
+  let L := selector univ f
   let t (d : D) := (s d)⁻¹
-  let weight (d : D) := (Lagrange.basis univ t d).eval 0
+  let weight (d : D) := (selector univ t d).eval 0
   let p := ∏ i, (L (b i)).comp (X * C (z i) + C (f (a i)))
   have hp : p.natDegree ≤ Fintype.card I * (Fintype.card A - 1) := by
     dsimp [p]
@@ -61465,12 +61221,10 @@ theorem decodeGrid_eq {F I A D : Type*} [Field F] [Fintype I] [Fintype A] [Finty
     conv_rhs => rw [← mul_one (Fintype.card A - 1)]
     apply Nat.mul_le_mul
     · unfold L
-      rw [Lagrange.natDegree_basis hf.injOn (mem_univ _),card_univ]
-    · compute_degree!
-  have hd : p.degree < (#(univ : Finset D) : WithBot ℕ) := by
-    refine degree_le_natDegree.trans_lt ?_
-    rw [card_univ]
-    exact_mod_cast hp.trans_lt hcard
+      simpa only [card_univ] using selector_degree f (mem_univ (b i))
+    · apply (natDegree_add_le _ _).trans
+      exact max_le (natDegree_mul_le.trans (by simp)) (by simp)
+  have hd : p.natDegree < Fintype.card D := hp.trans_lt hcard
   calc
     _ = ∑ d, p.eval (t d) * weight d := by
       simp only [decodeGrid,cardinalValue_eval,p,eval_prod,eval_comp,eval_add,eval_mul,eval_X,
@@ -61478,15 +61232,10 @@ theorem decodeGrid_eq {F I A D : Type*} [Field F] [Fintype I] [Fintype A] [Finty
       rfl
     _ = p.eval 0 := by
       have ht : Function.Injective t := inv_injective.comp hs
-      conv_rhs => rw [recover_nodes ht hd]
-      rw [Lagrange.interpolate_apply, eval_finsetSum]
-      simp [weight]
+      exact recover_nodes ht hd 0
     _ = _ := by
-      have h (x y : A) : (L y).eval (f x) = if x = y then 1 else 0 := by
-        split_ifs with h
-        · subst y
-          exact Lagrange.eval_basis_self hf.injOn (mem_univ _)
-        · exact Lagrange.eval_basis_of_ne (Ne.symm h) (mem_univ _)
+      have h (x y : A) : (L y).eval (f x) = if x = y then 1 else 0 :=
+        selector_eval hf (mem_univ x) y
       simp [p, eval_prod, eval_comp, h, prod_ite_zero, ← funext_iff]
 
 end OAI.NumberTheory.ExtendedRiemannHypothesis.Activation.Extraction
@@ -71274,416 +71023,7 @@ end OAI.NumberTheory.Transcendence.Schanuel.TensorPrice.Square
 end
 end
 
--- File RH.Tensor.Duality.Circle
-section
-set_option autoImplicit false
--- Modified for the ordinary RH proof. See NOTICE and inventory/sources.tsv.
-
-/-! A lower bound for chordal distance in terms of distance to the nearest integer. -/
-
-noncomputable section
-namespace MeshCircle
-
-def phase (r : ℝ) : ℂ := Complex.exp (↑(2 * Real.pi * r) * Complex.I)
-
-lemma phase_add (r s : ℝ) : phase (r + s) = phase r * phase s := by
-  simp only [phase, mul_add, Complex.ofReal_add, add_mul, Complex.exp_add]
-
-@[simp] lemma phase_zero : phase 0 = 1 := by simp [phase]
-
-lemma phase_neg (r : ℝ) : phase (-r) = (phase r)⁻¹ := by
-  simp only [phase, mul_neg, Complex.ofReal_neg, neg_mul, Complex.exp_neg]
-
-lemma phase_sub (r s : ℝ) : phase (r - s) = phase r / phase s := by
-  rw [sub_eq_add_neg, phase_add, phase_neg, div_eq_mul_inv]
-
-lemma phase_conj (r : ℝ) : star (phase r) = phase (-r) := by
-  rw [phase, phase, Complex.star_def, ← Complex.exp_conj]
-  simp only [map_mul, Complex.conj_ofReal, Complex.conj_I, mul_neg, Complex.ofReal_neg, neg_mul]
-
-lemma phase_eq_one_iff (r : ℝ) : phase r = 1 ↔ ∃ k : ℤ, r = k := by
-  have e : (↑(2 * Real.pi * r) : ℂ) * Complex.I =
-      (r : ℂ) * (2 * Real.pi * Complex.I) := by push_cast; ring
-  have h : (2 * (Real.pi : ℂ) * Complex.I) ≠ 0 := by
-    exact mul_ne_zero (mul_ne_zero two_ne_zero (Complex.ofReal_ne_zero.mpr Real.pi_ne_zero))
-      Complex.I_ne_zero
-  rw [phase, Complex.exp_eq_one_iff, e]
-  simp only [mul_left_inj' h, ← Complex.ofReal_intCast, Complex.ofReal_inj]
-
-@[simp] lemma phase_intCast (k : ℤ) : phase k = 1 :=
-  (phase_eq_one_iff _).mpr ⟨k, rfl⟩
-
-lemma phase_re (r : ℝ) : (phase r).re = Real.cos (2 * Real.pi * r) :=
-  Complex.exp_ofReal_mul_I_re _
-
-/-- A positive deficit below the chord would double at another
-    point of the same interval. Every deficit is at most one. -/
-private theorem chord {t : ℝ} (ht : 0 ≤ t) (hu : t ≤ 1/2) :
-    2*t ≤ Real.sin (Real.pi*t) := by
-  have nn {x : ℝ} (h : 0 ≤ x) (u : x ≤ 1/2) : 0 ≤ Real.sin (Real.pi*x) :=
-    Real.sin_nonneg_of_nonneg_of_le_pi (mul_nonneg Real.pi_nonneg h)
-      (mul_le_of_le_one_right Real.pi_nonneg (by linarith))
-  have bound (n : ℕ) {x : ℝ} (h : 0 ≤ x) (u : x ≤ 1/2) :
-      (2:ℝ)^n * (2*x - Real.sin (Real.pi*x)) ≤ 1 := by
-    induction n generalizing x with
-    | zero => rw [pow_zero,one_mul]; linarith only [nn h u,u]
-    | succ n ih =>
-      obtain ⟨b,hb,lo,hi⟩ : ∃ b : ℝ, Real.sin (Real.pi*b) = 2*b ∧
-          0 ≤ 2*x-b ∧ 2*x-b ≤ 1/2 := by
-        by_cases z : x ≤ 1/4
-        · exact ⟨0,by simp,by linarith,by linarith⟩
-        · exact ⟨1/2,by rw [←mul_div_assoc,mul_one,Real.sin_pi_div_two];norm_num,
-            by linarith,by linarith⟩
-      have e := Real.sin_add_sin (Real.pi*(2*x-b)) (Real.pi*b)
-      rw [hb,show (Real.pi*(2*x-b)+Real.pi*b)/2 = Real.pi*x by ring] at e
-      have m := e.trans_le
-        (mul_le_of_le_one_right (mul_nonneg zero_le_two (nn h u)) (Real.cos_le_one _))
-      rw [pow_succ,mul_assoc]
-      refine le_trans (mul_le_mul_of_nonneg_left ?_ (by positivity)) (ih lo hi)
-      linarith only [m]
-  by_contra! bad
-  obtain ⟨n,h⟩ := pow_unbounded_of_one_lt (1/(2*t-Real.sin (Real.pi*t)))
-    (by norm_num : (1:ℝ)<2)
-  exact (bound n ht hu).not_gt ((div_lt_iff₀ (sub_pos.mpr bad)).mp h)
-
-/-- Round once, then apply the chord bound on the central half-turn. -/
-theorem gap (r : ℝ) : ∃ k : ℤ, 16 * (r - k)^2 ≤ 2 - 2 * (phase r).re := by
-  let u := r - (round r : ℝ)
-  have periodic : phase u = phase r := by
-    unfold u
-    rw [phase_sub, phase_intCast, div_one]
-  refine ⟨round r, ?_⟩
-  have h := pow_le_pow_left₀ (by positivity) (chord (abs_nonneg u) (abs_sub_round r)) 2
-  rw [mul_pow,sq_abs,Real.sin_sq_eq_half_sub,←mul_assoc,
-    ←abs_of_pos (by positivity : (0:ℝ) < 2*Real.pi),←abs_mul,Real.cos_abs,←phase_re,
-    periodic] at h
-  change 16*u^2 ≤ _
-  linarith only [h]
-
-end MeshCircle
-end
-end
-
--- File RH.Tensor.Duality.Kernel
-section
-set_option autoImplicit false
-
-/-! One box of frequencies, raised to a power. The constant term on the
-original group controls the sum on every translate passing the short tests. -/
-
-noncomputable section
-open MeshCircle Finset
-open scoped Classical
-namespace MeshFourier
-
-variable {I G : Type} [Fintype I] [Fintype G]
-
-def angle (z : I → ℤ) (v : I → ℝ) : ℝ := ∑ i, (z i : ℝ) * v i
-
-def band (m : ℕ) (r : ℝ) := ∑ a : Fin m, phase ((a.val:ℝ)*r)
-def power (m k : ℕ) (v : I → ℝ) : ℝ := (∏ i, ‖band m (v i)‖^2)^k
-
-private lemma band_sq (m : ℕ) (r : ℝ) :
-    ((‖band m r‖^2:ℝ):ℂ) =
-      ∑ a : Fin m × Fin m, phase (((a.1.val:ℝ) - a.2.val)*r) := by
-  rw [Complex.sq_norm, ← Complex.mul_conj, ← Complex.star_def]
-  simp only [band, star_sum, phase_conj, Fintype.sum_mul_sum, Fintype.sum_prod_type,
-    sub_eq_add_neg, add_mul, neg_mul, phase_add]
-
-private lemma phase_sum (X : Type) [Fintype X] (f : X → ℝ) :
-    ∏ i, phase (f i) = phase (∑ i, f i) := by
-  have h (s : Finset X) : ∏ i ∈ s, phase (f i) = phase (∑ i ∈ s, f i) := by
-    induction s using Finset.induction_on with
-    | empty => simp
-    | insert a s ha ih => rw [prod_insert ha, sum_insert ha, phase_add, ih]
-  exact h univ
-
-private def freq {m k : ℕ} (z : Fin k → I → Fin m × Fin m) (i : I) : ℤ :=
-  ∑ j, ((z j i).1.val : ℤ) - ∑ j, ((z j i).2.val : ℤ)
-
-omit [Fintype I] in
-private lemma freq_bound {m k : ℕ} (z : Fin k → I → Fin m × Fin m) (i : I) :
-    |(freq z i : ℝ)| ≤ (m:ℝ) * k := by
-  have h (a : Fin k → Fin m) : (∑ j, ((a j).val:ℤ)) ∈ Set.Icc 0 ((m:ℤ)*k) := by
-    refine ⟨sum_nonneg fun _ _ => by positivity, ?_⟩
-    simpa [mul_comm] using sum_le_card_nsmul univ (fun j => ((a j).val:ℤ)) (m:ℤ)
-      (fun j _ => Int.ofNat_le.mpr (a j).isLt.le)
-  obtain ⟨lo,hi⟩ := h (fun j => (z j i).1)
-  obtain ⟨lo',hi'⟩ := h (fun j => (z j i).2)
-  exact_mod_cast (show |freq z i| ≤ (m:ℤ)*k from abs_le.mpr (by unfold freq; omega))
-
-private lemma expansion (m k : ℕ) (v : I → ℝ) :
-    (power m k v : ℂ) =
-      ∑ z : Fin k → I → Fin m × Fin m, phase (angle (freq z) v) := by
-  rw [power,Complex.ofReal_pow,Complex.ofReal_prod,
-      ← show (∏ _ : Fin k, ∏ i, ((‖band m (v i)‖^2:ℝ):ℂ)) =
-        (∏ i, ((‖band m (v i)‖^2:ℝ):ℂ))^k by simp]
-  simp only [band_sq, Fintype.prod_sum]
-  apply sum_congr rfl
-  intro z _
-  simp only [phase_sum, angle, freq, Int.cast_sub, Int.cast_sum, Int.cast_natCast,
-    ← sum_sub_distrib, sum_mul]
-  rw [sum_comm]
-
-variable [AddGroup G]
-
-/-- Compare the two sums mode by mode. -/
-theorem translate (u : G → I → ℝ) (t : I → ℝ) (m k : ℕ)
-    (hu : ∀ (z : I → ℤ) (g h : G), phase (angle z (u (g+h))) =
-      phase (angle z (u g)) * phase (angle z (u h)))
-    (ht : ∀ z : I → ℤ, (∀ i, |(z i : ℝ)| ≤ (m:ℝ)*k) →
-      (∀ g, phase (angle z (u g)) = 1) → phase (angle z t) = 1) :
-    ∑ g, power m k (t + u g) = ∑ g, power m k (u g) := by
-  apply Complex.ofReal_injective
-  simp only [Complex.ofReal_sum, expansion]
-  rw [sum_comm, sum_comm (f := fun g z => phase (angle (freq z) (u g)))]
-  apply sum_congr rfl
-  intro a _
-  let z := freq a
-  have e (g) : phase (angle z (t + u g)) = phase (angle z t) * phase (angle z (u g)) := by
-    rw [← phase_add]
-    simp [angle,mul_add,sum_add_distrib]
-  change (∑ g, phase (angle z (t+u g))) = _
-  simp only [e, ← mul_sum]
-  by_cases h : ∀ g, phase (angle z (u g)) = 1
-  · rw [ht z (freq_bound a) h, one_mul]
-  push Not at h
-  obtain ⟨b,hb⟩ := h
-  have hn : ∑ g, phase (angle z (u g)) = 0 := by
-    have q := Equiv.sum_comp (Equiv.addLeft b) (fun g => phase (angle z (u g)))
-    simp only [Equiv.coe_addLeft,hu,← mul_sum] at q
-    by_contra hs
-    exact hb (mul_right_cancel₀ hs (q.trans (one_mul _).symm))
-  change _ = ∑ g, phase (angle z (u g))
-  rw [hn, mul_zero]
-
-end MeshFourier
-end
-end
-
--- File RH.Tensor.Duality.Close
-section
-set_option autoImplicit false
--- Modified for the ordinary RH proof. See NOTICE and inventory/sources.tsv.
-
-/-! If every point misses at least one coordinate, the sum on the translate
-is smaller than just the term at zero on the original group. -/
-
-noncomputable section
-open MeshCircle Finset
-namespace MeshFourier
-
-private lemma phase_norm (r : ℝ) : ‖phase r‖ = 1 := Complex.norm_exp_ofReal_mul_I _
-
-private lemma band_bound (m : ℕ) (r : ℝ) : ‖band m r‖ ≤ m := by
-  exact (norm_sum_le _ _).trans (by simp [phase_norm])
-
-private lemma small_band (m : ℕ) (hm : 0 < m) (r : ℝ)
-    (miss : ∀ a : ℤ, 1/(m:ℝ) < |r-a|) : 2 * ‖band m r‖ < m := by
-  have h (i : ℕ) : phase (i*r) = phase r ^ i := by
-    induction i with
-    | zero => simp
-    | succ i ih => rw [Nat.cast_succ,add_mul,one_mul,phase_add,ih,pow_succ]
-  have limit : ‖band m r‖ * ‖phase r - 1‖ ≤ 2 := by
-    rw [← norm_mul, band]
-    simp only [h]
-    rw [Fin.sum_univ_eq_sum_range (fun i => phase r ^ i),geom_sum_mul]
-    exact (norm_sub_le _ _).trans (by norm_num [norm_pow,phase_norm])
-  obtain ⟨a,ha⟩ := gap r
-  have chord : 4*|r-a| ≤ ‖phase r - 1‖ := by
-    apply le_of_sq_le_sq _ (norm_nonneg _)
-    rw [mul_pow,sq_abs,Complex.sq_norm,Complex.normSq_sub,Complex.normSq_one,
-        Complex.normSq_eq_norm_sq,phase_norm,map_one,mul_one]
-    linarith only [ha]
-  have far := (div_lt_iff₀ (by positivity : (0:ℝ)<m)).mp (miss a)
-  by_contra! bad
-  nlinarith only [far,limit,mul_le_mul chord bad (by positivity) (by positivity)]
-
-private lemma power_nonneg {I : Type} [Fintype I] (v : I → ℝ) (m k : ℕ) :
-    0 ≤ power m k v := pow_nonneg (prod_nonneg fun _ _ => sq_nonneg _) _
-
-private lemma power_drop {I : Type} [Fintype I] (v : I → ℝ) (m k : ℕ)
-    (hm : 0 < m) (hk : 0 < k) (i : I)
-    (miss : ∀ a : ℤ, 1/(m:ℝ) < |v i-a|) :
-    2^k * power m k v < power m k (0 : I → ℝ) := by
-  classical
-  unfold power
-  rw [← mul_pow]
-  refine pow_lt_pow_left₀ ?_ (mul_nonneg (by norm_num) (prod_nonneg fun _ _ => sq_nonneg _)) hk.ne'
-  have zero : ‖band m 0‖ = m := by simp [band]
-  simp only [Pi.zero_apply, zero]
-  rw [← mul_prod_erase _ _ (mem_univ i),← mul_prod_erase _ (fun _ => (m:ℝ)^2) (mem_univ i),
-    ← mul_assoc]
-  have a : 2 * ‖band m (v i)‖^2 < (m:ℝ)^2 := by
-    have p := pow_lt_pow_left₀ (small_band m hm (v i) miss) (by positivity) (by decide : 2 ≠ (0:ℕ))
-    nlinarith only [p,sq_nonneg ‖band m (v i)‖]
-  refine lt_of_le_of_lt (mul_le_mul_of_nonneg_left (prod_le_prod₀ (fun _ _ => sq_nonneg _)
-    (fun j _ => pow_le_pow_left₀ (norm_nonneg _) (band_bound m (v j)) _)) (by positivity)) ?_
-  exact mul_lt_mul_of_pos_right a (prod_pos fun _ _ => by positivity)
-
-/-- The test width is m*k, where 2^k covers the size of the group.
-Every coordinate then comes within 1/m of an integer at one common point. -/
-theorem close {I G : Type} [Fintype I] [Fintype G] [AddGroup G]
-    (u : G → I → ℝ) (t : I → ℝ) (m k : ℕ)
-    (hm : 0 < m) (hk : 0 < k) (card : Fintype.card G ≤ 2^k) (zero : u 0 = 0)
-    (hu : ∀ (z : I → ℤ) (g h : G), phase (angle z (u (g+h))) =
-      phase (angle z (u g)) * phase (angle z (u h)))
-    (ht : ∀ z : I → ℤ, (∀ i, |(z i : ℝ)| ≤ (m:ℝ)*k) →
-      (∀ g, phase (angle z (u g)) = 1) → phase (angle z t) = 1) :
-    ∃ g : G, ∀ i, ∃ a : ℤ, |(t i + u g i) - a| ≤ 1/(m:ℝ) := by
-  by_contra! miss
-  have less : ∑ g, 2^k * power m k (t+u g) < ∑ _ : G, power m k (0 : I → ℝ) := by
-    refine sum_lt_sum_of_nonempty univ_nonempty fun g _ => ?_
-    obtain ⟨i,hi⟩ := miss g
-    exact power_drop _ m k hm hk i hi
-  rw [← mul_sum, translate u t m k hu ht,sum_const,card_univ,nsmul_eq_mul] at less
-  have lo := single_le_sum (f := fun g => power m k (u g))
-    (fun _ _ => power_nonneg _ _ _) (mem_univ 0)
-  rw [zero] at lo
-  exact less.not_ge (mul_le_mul (by exact_mod_cast card) lo (power_nonneg _ _ _) (by positivity))
-
-end MeshFourier
-end
-end
-
--- File RH.Tensor.Duality.Separation
-section
-set_option autoImplicit false
-
-noncomputable section
-namespace OAI.NumberTheory.Transcendence.Tensor.Dual
-
-open MeshCircle MeshFourier
-variable {I J : Type} [Fintype I] [Fintype J]
-
-private def wave (M : ℕ) (a : ℤ) := phase (-(a : ℝ) / M)
-
-private lemma wave_add (M : ℕ) (a b : ℤ) :
-    wave M (a+b) = wave M a * wave M b := by
-  unfold wave
-  rw [Int.cast_add, neg_add, add_div, phase_add]
-
-private lemma wave_congr {M : ℕ} [NeZero M] {a b : ℤ} (h : (a : ZMod M) = (b : ZMod M)) :
-    wave M a = wave M b := by
-  obtain ⟨k,hk⟩ := (ZMod.intCast_eq_intCast_iff_dvd_sub ..).mp h
-  rw [show b = a + (M:ℤ) * k by omega, wave_add]
-  have hm : (M : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (NeZero.ne M)
-  have : wave M ((M:ℤ)*k) = 1 := by
-    refine (phase_eq_one_iff _).mpr ⟨-k,?_⟩
-    push_cast
-    field_simp
-  rw [this,mul_one]
-
-private lemma wave_pair (M : ℕ) (f x : I → ℤ) :
-    phase (angle f (fun i => -(x i:ℝ) / M)) = wave M (f ⬝ᵥ x) := by
-  simp only [wave, angle, dotProduct, Int.cast_sum, Int.cast_mul, mul_div_assoc', mul_neg,
-    ← Finset.sum_div, Finset.sum_neg_distrib]
-
-private lemma dot_mod (M : ℕ) (f : I → ℤ) {x y : I → ℤ}
-    (h : ∀ i, (x i : ZMod M) = (y i : ZMod M)) :
-    ((f ⬝ᵥ x : ℤ) : ZMod M) = ((f ⬝ᵥ y : ℤ) : ZMod M) := by
-  simp only [dotProduct, Int.cast_sum, Int.cast_mul, h]
-
-/-- A phase equal to one forces exact vanishing on each short test. -/
-private lemma wave_zero {M : ℕ} [NeZero M] {a : ℤ}
-    (h : wave M a = 1) (ha : |(a:ℝ)| < M) : a = 0 := by
-  obtain ⟨k,hk⟩ := (phase_eq_one_iff _).mp h
-  have hm : 0 < (M : ℝ) := Nat.cast_pos.mpr (Nat.pos_of_ne_zero (NeZero.ne _))
-  have small : |(k : ℝ)| < 1 := by
-    rw [← hk, abs_div, abs_neg, abs_of_pos hm, div_lt_iff₀ hm, one_mul]
-    exact ha
-  have tiny : |k| < 1 := by exact_mod_cast small
-  rw [abs_lt] at tiny
-  have kz : k = 0 := by omega
-  apply Int.cast_injective (α := ℝ)
-  simpa [kz] using (div_eq_iff hm.ne').mp hk
-
-private def rows (M : ℕ) (X : J → I → ℤ) (g : J → ZMod M) (i : I) : ℤ :=
-  ∑ j, ((g j).val : ℤ) * X j i
-
-omit [Fintype I] in
-private lemma rows_add {M : ℕ} [NeZero M] (X : J → I → ℤ)
-    (g h : J → ZMod M) (i : I) :
-    (rows M X (g+h) i : ZMod M) = ((rows M X g + rows M X h) i : ZMod M) := by
-  simp only [rows, Pi.add_apply, Int.cast_sum, Int.cast_add, Int.cast_mul, Int.cast_natCast,
-    ZMod.natCast_zmod_val, add_mul, Finset.sum_add_distrib]
-
-omit [Fintype I] in
-private lemma rows_single {M : ℕ} [NeZero M] [DecidableEq J] (X : J → I → ℤ)
-    (j : J) (i : I) :
-    (rows M X (Pi.single j 1) i : ZMod M) = (X j i : ZMod M) := by
-  simp [rows, Int.cast_sum, Pi.single_apply]
-
-/-- The short dual test gives simultaneous approximations on one finite grid.
-Only the number of group elements matters for amplification. -/
-theorem finite_mesh (X : J → I → ℤ) (Y : I → ℤ)
-    (D Q : ℤ) (hD : 0 < D) (hQ : 0 < Q)
-    (m k : ℕ) (hm : 0 < m) (hk : 0 < k) (card : (D*Q).toNat ^ Fintype.card J ≤ 2^k)
-    (B : ℝ) (hgap : (Fintype.card I : ℝ) * ((m:ℝ)*k*B) < D * (Q:ℝ))
-    (small : ∀ j i, |(X j i:ℝ)| ≤ B)
-    (test : ∀ f : I → ℤ, (∀ i, |(f i : ℝ)| ≤ (m:ℝ)*k) →
-      (∀ j, f ⬝ᵥ X j = 0) → f ⬝ᵥ Y = 0) :
-    ∃ (c : J → ℤ) (d : I → ℤ), (∀ j, 0 ≤ c j ∧ c j < D*Q) ∧
-      ∀ i, |(Y i : ℝ) - ((∑ j, c j * X j i : ℤ):ℝ) / D - Q * d i| ≤ Q/(m:ℝ) := by
-  classical
-  let M := (D*Q).toNat
-  have Mz : (M:ℤ) = D*Q := Int.toNat_of_nonneg (mul_pos hD hQ).le
-  have Mpos : 0 < M := by exact_mod_cast (show 0 < (M:ℤ) by rw [Mz]; exact mul_pos hD hQ)
-  let _ : NeZero M := ⟨Mpos.ne'⟩
-  have Meq : (M:ℝ) = (D:ℝ)*Q := by exact_mod_cast Mz
-  have Dpos : 0 < (D:ℝ) := by exact_mod_cast hD
-  have Qpos : 0 < (Q:ℝ) := by exact_mod_cast hQ
-  let u (g : J → ZMod M) (i : I) := -(rows M X g i : ℝ) / M
-  let t (i : I) := (Y i : ℝ) / Q
-  have hu (f : I → ℤ) (g h : J → ZMod M) :
-      phase (angle f (u (g+h))) = phase (angle f (u g)) * phase (angle f (u h)) := by
-    simp only [u, wave_pair]
-    have e := wave_congr (dot_mod M f (x := rows M X (g+h))
-      (y := rows M X g + rows M X h) (rows_add X g h))
-    rwa [dotProduct_add, wave_add] at e
-  have ht (f : I → ℤ) (short : ∀ i, |(f i:ℝ)| ≤ (m:ℝ)*k)
-      (triv : ∀ g, phase (angle f (u g)) = 1) : phase (angle f t) = 1 := by
-    have kill (j : J) : f ⬝ᵥ X j = 0 := by
-      apply wave_zero (M := M)
-      · have e := triv (Pi.single j 1)
-        simp only [u, wave_pair] at e
-        exact (wave_congr (dot_mod M f (x := rows M X (Pi.single j 1))
-          (y := X j) (rows_single X j))).symm.trans e
-      · simp only [dotProduct,Int.cast_sum,Int.cast_mul]
-        calc
-          _ ≤ ∑ _ : I, ((m:ℝ)*k)*B := by
-            refine (Finset.abs_sum_le_sum_abs ..).trans (Finset.sum_le_sum fun i _ => ?_)
-            rw [abs_mul]
-            exact mul_le_mul (short i) (small j i) (abs_nonneg _) (by positivity)
-          _ < _ := by
-            rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, Meq]
-            exact hgap
-    have pair := test f short kill
-    have e : angle f t = ((f ⬝ᵥ Y:ℤ):ℝ)/Q := by
-      simp only [angle, t, dotProduct, Int.cast_sum, Int.cast_mul, mul_div_assoc', Finset.sum_div]
-    rw [e,pair,Int.cast_zero,zero_div,phase_zero]
-  have sz : Fintype.card (J → ZMod M) ≤ 2^k := by
-    rw [Fintype.card_fun, ZMod.card]
-    exact card
-  obtain ⟨g,hg⟩ := MeshFourier.close u t m k hm hk sz (by ext i; simp [u,rows]) hu ht
-  choose d hd using hg
-  refine ⟨fun j => (g j).val,d,fun j => ⟨Int.natCast_nonneg _,?_⟩, fun i => ?_⟩
-  · rw [← Mz]
-    exact Int.ofNat_lt.mpr (ZMod.val_lt (g j))
-  · have h := mul_le_mul_of_nonneg_left (hd i) Qpos.le
-    rw [← abs_of_pos Qpos, ← abs_mul, abs_of_pos Qpos] at h
-    change |(Y i : ℝ) - (rows M X g i : ℝ) / D - Q * d i| ≤ _
-    convert h using 1
-    · unfold u t
-      rw [Meq]
-      congr 1
-      field_simp
-      ring
-    · field_simp
-
-end OAI.NumberTheory.Transcendence.Tensor.Dual
-end
-end
+-- The simultaneous approximation is proved geometrically in Takagi.Mesh.
 
 -- File RH.Tensor.Comparison.Square
 section
@@ -71763,11 +71103,10 @@ lemma test_of_words [CharZero K] (R : ℕ) (hD : 0 < D) (div : D ∣ n)
     unfold dotProduct
     exact_mod_cast pass
 
-/-- Each row gets one coefficient modulo 2^(p+q). The cost and row count
-bounds leave enough room for amplification within the given dual test. -/
+/-- Each row gets a bounded integer coefficient. The dimension squared is
+2^(8*n), exactly the factor available in the short dual test. -/
 lemma realize {m : ℕ} (hn : 0 < n) (t : Fin m → Term n)
     (bits : ∀ j, Patch.EntryBits (t j) 0)
-    (size : ((R+R+15)*n)*m ≤ 2^(8*n))
     (test : ∀ f : I n → ℤ, (∀ i, |(f i : ℝ)| ≤ 2^((R+R+8)*n)) →
       (∀ j, f ⬝ᵥ row (t j) = 0) → f ⬝ᵥ Y = 0) :
     ∃ c : Fin m → ℤ, (∀ j, |c j| ≤ 2^((R+R+15)*n)) ∧
@@ -71780,10 +71119,10 @@ lemma realize {m : ℕ} (hn : 0 < n) (t : Fin m → Term n)
     rw [← pow_add, show q+q+8*n=(R+R+8)*n by unfold q; ring]
   obtain ⟨c,d,b,close⟩ := Dual.finite_mesh (fun j => row (t j)) Y (2^p) (2^q)
     (by positivity) (by positivity) (2^(q+q)) (2^(8*n)) (by positivity) (by positivity)
-    (by rw [← pow_add, Fintype.card_fin, show p+q=(R+R+15)*n by unfold p q; ring]
-        rw [show (2:ℤ)^((R+R+15)*n) = ↑((2:ℕ)^((R+R+15)*n)) by push_cast; rfl,
-          Int.toNat_natCast,← pow_mul]
-        exact Nat.pow_le_pow_right (by decide) size)
+    (by
+      rw [cardI, ← pow_mul]
+      push_cast
+      rw [show 4*n*2 = 8*n by ring])
     (2^(2*n)) (by
       rw [budget,cardI,← pow_add, ← pow_add]
       push_cast
@@ -71809,12 +71148,7 @@ lemma realize {m : ℕ} (hn : 0 < n) (t : Fin m → Term n)
 lemma layer_of_test (hn : 0 < n) (ok : Test D R n)
     (cost : (R+R+15)*n + 1 ≤ 2^(n/D)) : Patch.Layer D R n := by
   obtain ⟨m,t,card,bits,test⟩ := ok
-  have size : ((R+R+15)*n)*m ≤ 2^(8*n) := by
-    refine (Nat.mul_le_mul ((Nat.le_succ _).trans cost) card).trans ?_
-    rw [← pow_add]
-    have := Nat.div_le_self n D
-    exact Nat.pow_le_pow_right (by decide) (by omega)
-  obtain ⟨c,small,close⟩ := realize (R := R) hn t bits size test
+  obtain ⟨c,small,close⟩ := realize (R := R) hn t bits test
   let b := (R+R+15)*n
   let p := (R+15)*n
   choose g hg eg using fun j => Patch.exists_digits b (c j) (small j)
@@ -107095,9 +106429,13 @@ universe u
 theorem exists_tab {Z : Type u} (m : Multiset Z) :
     ∃ (I : Type u) (_ : Fintype I) (f : I → Z), tab f = m := by
   classical
-  refine ⟨m, inferInstance, (fun a => ↑a), ?_⟩
-  rw [tab_def]
-  exact m.map_univ_coe
+  induction m using Multiset.induction_on with
+  | empty => exact ⟨PEmpty, inferInstance, PEmpty.elim, by simp [tab_eq_sum]⟩
+  | @cons x m ih =>
+    obtain ⟨I, _, f, hf⟩ := ih
+    refine ⟨Option I, inferInstance, fun j => Option.elim j x f, ?_⟩
+    rw [tab_eq_sum, Fintype.sum_option]
+    simp [← tab_eq_sum, hf]
 
 /-- Re-align a lifted multiset to a chosen presentation. -/
 theorem exists_tab_of_map_eq {p : Y → X} {m : Multiset Y} {f : I → X}
@@ -132661,11 +131999,10 @@ open OAI.NumberTheory.Transcendence.Tensor Finset Graded
 private lemma image_vander {k : Type} [Field k] [DecidableEq k] (S : Finset k) :
     ∃ L : k → ℕ → k, (∀ j n, L j n ≠ 0 → n < S.card) ∧
       ∀ j x, x ∈ S → (∑ n ∈ range S.card, L j n * x ^ n) = if x = j then 1 else 0 := by
-  let p (j : k) := Lagrange.basis S id j
-  have hb (j : k) (hj : j ∈ S) : (p j).natDegree < S.card := by
-    unfold p
-    rw [Lagrange.natDegree_basis Function.injective_id.injOn hj]
-    exact Nat.sub_lt (card_pos.mpr ⟨j, hj⟩) Nat.zero_lt_one
+  let p (j : k) := Activation.Extraction.selector S id j
+  have hb (j : k) (hj : j ∈ S) : (p j).natDegree < S.card :=
+    (Activation.Extraction.selector_degree id hj).trans_lt
+      (Nat.sub_lt (card_pos.mpr ⟨j, hj⟩) Nat.zero_lt_one)
   refine ⟨fun j n => if j ∈ S then (p j).coeff n else 0, ?_, ?_⟩
   · intro j n hn
     dsimp only at hn
@@ -132676,10 +132013,7 @@ private lemma image_vander {k : Type} [Field k] [DecidableEq k] (S : Finset k) :
   by_cases hj : j ∈ S
   · simp only [ite_eq_left hj]
     rw [← Polynomial.eval_eq_sum_range' (hb j hj)]
-    split
-    · subst x
-      exact Lagrange.eval_basis_self Function.injective_id.injOn hj
-    · exact Lagrange.eval_basis_of_ne (v := id) (Ne.symm ‹_›) hx
+    exact Activation.Extraction.selector_eval Function.injective_id hx j
   · have h : x ≠ j := fun e => hj (e ▸ hx)
     simp [hj, h]
 
@@ -135310,21 +134644,10 @@ set_option autoImplicit false
 /-!
 # Translating a block of variables
 
-We derive the coefficient identity for Bose row translation.
-Slice a series in variables `X ⊕ Y` by `Y`-degree. Each slice is a
-monomial over `K⟦X⟧`. We translate the `Y` variables of each slice and add
-back up (requiring coefficientwise convergence). Coefficients use
-the polynomial Hasse calculus.
-
-* `HasShift` says that the translated slices of a series sum to another
-  series.
-* `HasShift.coeff_formula` is the identity with binomial multipliers.
-* `HasShift.of_poly` is the case of a `Y`-polynomial with arbitrary shifts.
-* `HasShift.of_continuous` works on any series, given a continuous ring
-  hom realizing the shift (e.g., formal-series substitution).
-
-In applications `K` will have the discrete topology here, regardless
-of any analytic prices; the resulting coefficient sums are finite.
+Slice the coefficient table by degrees in Y and translate those monomials
+by the polynomial binomial formula. For a polynomial the input support
+is already finite. For a substitution fixing zero, the output at degree n
+is determined by truncating the input at degree n.
 -/
 
 section
@@ -135333,7 +134656,7 @@ noncomputable section
 
 namespace OAI.NumberTheory.ExtendedRiemannHypothesis.Slices
 
-open CoefficientTable WithPiTopology
+open CoefficientTable
 open OAI.NumberTheory.ExtendedRiemannHypothesis.SeriesBlocks
 
 variable {K X Y : Type} [CommRing K]
@@ -135375,70 +134698,94 @@ lemma slice_mul_rename [Finite X]
     slice (F * rename Sum.inl p) e = slice F e * p := by
   rw [slice, map_mul, sumEquivRight_rename_inl, coeff_mul_C, slice]
 
-variable [TopologicalSpace K]
-
-lemma hasSum_slice (F : CoefficientTable (X ⊕ Y) K) :
-    HasSum (fun e => embed (MvPolynomial.monomial e (slice F e))) F := by
-  classical
-  rw [hasSum_iff_hasSum_coeff]
-  intro i
-  obtain ⟨⟨d, e⟩, rfl⟩ := sumIndex.surjective i
-  rw [show sumIndex (d, e) = d.sumElim e from rfl]
-  simp only [coeff_flat, slice_embed, MvPolynomial.coeff_monomial]
-  let f n := coeff d (if n = e then slice F n else 0)
-  rw [show coeff d (slice F e) = f e by simp [f]]
-  exact hasSum_single (f := f) e fun n hn => by simp [f, hn]
-
-/-- Translate slice-by-slice. -/
+/-- Translate one coefficient at a time. In each case below the input
+slices that can contribute belong to an explicit finite set. -/
 def HasShift (a : Y → CoefficientTable X K) (F G : CoefficientTable (X ⊕ Y) K) : Prop :=
-  HasSum (fun e =>
-    embed (MvPolynomial.translate a (MvPolynomial.monomial e (slice F e)))) G
+  ∀ i, coeff i G = ∑ᶠ e, coeff i
+    (embed (MvPolynomial.translate a (MvPolynomial.monomial e (slice F e))))
 
 namespace HasShift
 
 lemma of_poly (a : Y → CoefficientTable X K) (p : MvPolynomial Y (CoefficientTable X K)) :
     HasShift a (embed p) (embed (MvPolynomial.translate a p)) := by
-  simp only [HasShift, slice_embed]
-  have h := congrArg (fun q => embed (MvPolynomial.translate a q)) (MvPolynomial.as_sum p)
-  simp only [map_sum] at h
-  rw [h]
-  refine hasSum_sum_of_ne_finset_zero fun e he => ?_
-  simp only [MvPolynomial.mem_support_iff, not_not] at he
-  simp [he]
+  classical
+  intro i
+  simp only [slice_embed]
+  rw [finsum_eq_sum_of_support_subset _ (s := p.support) ?_]
+  · conv_lhs => rw [p.as_sum, map_sum, map_sum, map_sum]
+  · intro e he
+    by_contra h
+    have hz : MvPolynomial.coeff e p = 0 := by simpa [MvPolynomial.mem_support_iff] using h
+    exact he (by simp [hz])
 
 variable [Finite X] {a : Y → CoefficientTable X K}
 
-lemma of_continuous (f : CoefficientTable (X ⊕ Y) K →+* CoefficientTable (X ⊕ Y) K)
-    (hf : Continuous f)
+/-- A substitution fixing zero reads only coefficients of degree at most
+the requested degree. Truncate to those slices before applying the ring map. -/
+lemma of_filtered [Finite Y] (f : CoefficientTable (X ⊕ Y) K →+* CoefficientTable (X ⊕ Y) K)
+    (hf : ∀ n p q, Agree n p q → Agree n (f p) (f q))
     (hc : ∀ p, f (rename Sum.inl p) = rename Sum.inl p)
     (hx : ∀ y, f (CoefficientTable.X (.inr y)) = CoefficientTable.X (.inr y) + rename Sum.inl (a y))
     (F : CoefficientTable (X ⊕ Y) K) : HasShift a F (f F) := by
+  classical
   have h (p) : embed (MvPolynomial.translate a p) = f (embed p) := by
     induction p using MvPolynomial.induction_on with
     | C c => rw [MvPolynomial.translate_C, embed_C, hc]
-    | add _ _ i j => simp only [map_add, i, j]
-    | mul_X _ _ i =>
-      simp only [map_mul, i, MvPolynomial.translate_X, map_add, embed_X, embed_C, hx, add_comm]
-  exact ((hasSum_slice F).map f hf).congr_fun fun _ => h _
+    | add _ _ ih j => simp only [map_add, ih, j]
+    | mul_X _ _ ih =>
+      simp only [map_mul, ih, MvPolynomial.translate_X, map_add, embed_X, embed_C, hx, add_comm]
+  intro i
+  let term (e : Y →₀ ℕ) := embed (MvPolynomial.monomial e (slice F e))
+  let S := (Finsupp.finite_of_degree_le (σ := X ⊕ Y) i.degree).toFinset.image
+    (fun k => (sumIndex.symm k).2)
+  have mem (d : X →₀ ℕ) (e : Y →₀ ℕ) (hle : (sumIndex (d,e)).degree ≤ i.degree) : e ∈ S :=
+    Finset.mem_image.mpr ⟨sumIndex (d,e), by simpa using hle, by simp⟩
+  have proj (d : X →₀ ℕ) (e j : Y →₀ ℕ) :
+      coeff (sumIndex (d,e)) (term j) = if j = e then coeff (sumIndex (d,e)) F else 0 := by
+    change coeff (d.sumElim e) (term j) = if j = e then coeff (d.sumElim e) F else 0
+    by_cases hj : j = e <;> simp [term, coeff_flat, slice_embed, MvPolynomial.coeff_monomial,hj]
+  have model : Agree i.degree F (∑ j ∈ S, term j) := by
+    intro k hk
+    obtain ⟨⟨d,e⟩,rfl⟩ := sumIndex.surjective k
+    simp only [map_sum,proj,Finset.sum_ite_eq',if_pos (mem d e hk)]
+  simp_rw [h]
+  rw [finsum_eq_sum_of_support_subset _ (s := S) ?_]
+  · simpa only [map_sum,term] using hf _ _ _ model i le_rfl
+  · intro j hj
+    by_contra hjs
+    have vanish : Agree i.degree (term j) 0 := by
+      intro k hk
+      obtain ⟨⟨d,e⟩,rfl⟩ := sumIndex.surjective k
+      rw [proj, if_neg (show j ≠ e from fun he => hjs (he.symm ▸ mem d e hk)), map_zero]
+    exact hj (by simpa only [map_zero,term] using hf _ _ _ vanish i le_rfl)
 
-/-- A branch with index `j` requests an extra multiplier and extra row
-degrees directly on the *untranslated* series. -/
+/-- Terms whose index does not dominate e have zero binomial coefficient.
+Write each remaining index uniquely as e+j. -/
 lemma coeff_formula {F G : CoefficientTable (X ⊕ Y) K} (h : HasShift a F G)
     (d : X →₀ ℕ) (e : Y →₀ ℕ) :
-    HasSum (fun j =>
+    coeff (d.sumElim e) G = ∑ᶠ j,
       coeff (d.sumElim (e + j)) (F * rename Sum.inl (j.prod fun y n => a y ^ n)) *
-        ((e + j).choose e : K)) (coeff (d.sumElim e) G) := by
-  have hs := hasSum_iff_hasSum_coeff.mp h (d.sumElim e)
-  simp only [coeff_flat, slice_embed, MvPolynomial.coeff_translate_monomial] at hs
-  simp only [coeff_flat, slice_mul_rename]
-  -- discard terms indexed by degrees not dominating e
-  refine (((add_right_injective e).hasSum_iff ?_).mpr hs).congr_fun (fun j => ?_)
-  · intro i hi
-    have hle : ¬ e ≤ i := fun h => hi ⟨i - e, add_tsub_cancel_of_le h⟩
-    rw [Finsupp.choose_eq_zero_iff.mpr hle]
-    simp
-  · rw [Function.comp_apply, add_tsub_cancel_left, mul_assoc, ← nsmul_eq_mul, map_nsmul,
-      nsmul_eq_mul, mul_comm]
+        ((e + j).choose e : K) := by
+  classical
+  let t (j : Y →₀ ℕ) := coeff (d.sumElim e)
+    (embed (MvPolynomial.translate a (MvPolynomial.monomial j (slice F j))))
+  calc
+    _ = ∑ᶠ j, t j := h _
+    _ = ∑ᶠ j ∈ Set.range (e + ·), t j := by
+      apply finsum_congr
+      intro j
+      by_cases hj : j ∈ Set.range (e + ·)
+      · simp [hj]
+      have hn : ¬ e ≤ j := fun he => hj ⟨j - e, add_tsub_cancel_of_le he⟩
+      simp [hj, t, coeff_flat, slice_embed, MvPolynomial.coeff_translate_monomial,
+        Finsupp.choose_eq_zero_iff.mpr hn]
+    _ = ∑ᶠ j, t (e + j) := finsum_mem_range (add_right_injective e)
+    _ = _ := by
+      apply finsum_congr
+      intro j
+      simp only [t, coeff_flat, slice_embed, MvPolynomial.coeff_translate_monomial,
+        slice_mul_rename, add_tsub_cancel_left]
+      rw [mul_assoc, ← nsmul_eq_mul, map_nsmul, nsmul_eq_mul, mul_comm]
 
 end HasShift
 
@@ -135494,11 +134841,11 @@ def ShiftTable (a : Y → CoefficientTable X K) (F G : CoefficientTable (X ⊕ Y
 
 variable {a : Y → CoefficientTable X K} {F G : CoefficientTable (X ⊕ Y) K}
 
-lemma table_of_cover [TopologicalSpace K] [T2Space K] (hs : HasShift a F G)
+lemma table_of_cover (hs : HasShift a F G)
     (cover : ∀ d k, (Function.support (fun j => extra a F d k j)).Finite) :
     ShiftTable a F G := by
   intro d k
-  exact ⟨cover d k, (hs.coeff_formula d k).tsum_eq.symm.trans (tsum_eq_finsum (cover d k))⟩
+  exact ⟨cover d k, hs.coeff_formula d k⟩
 
 /-- A positive-order displacement consumes at least one old degree per copy. -/
 lemma extra_degree (h : ∀ y, constantCoeff (a y) = 0) (d : X →₀ ℕ) (k j : Y →₀ ℕ)
@@ -135516,7 +134863,7 @@ lemma extra_degree (h : ∀ y, constantCoeff (a y) = 0) (d : X →₀ ℕ) (k j 
   unfold CoefficientTable.entry at hz
   rw [hz, mul_zero]
 
-lemma positive_table [Finite Y] [TopologicalSpace K] [T2Space K] (h : ∀ y, constantCoeff (a y) = 0)
+lemma positive_table [Finite Y] (h : ∀ y, constantCoeff (a y) = 0)
     (hs : HasShift a F G) : ShiftTable a F G :=
   table_of_cover hs fun d k =>
     (Finsupp.finite_of_degree_le (σ := Y) d.degree).subset
@@ -135750,8 +135097,6 @@ variable [Finite X] {F : Type} [Field F] (j : R →+* F)
 
 lemma table_of_embed (a : Y → CoefficientTable X F) (q : MvPolynomial Y (CoefficientTable X F)) :
     ShiftTable a (embed q) (embed (MvPolynomial.translate a q)) := by
-  let : TopologicalSpace F := ⊥
-  have : DiscreteTopology F := ⟨rfl⟩
   refine table_of_cover (HasShift.of_poly a q) fun d k => ?_
   refine (q.support.finite_toSet.preimage (show Set.InjOn (k + ·) _ from
     (add_right_injective k).injOn)).subset ?_
@@ -149408,61 +148753,120 @@ set_option autoImplicit false
 
 namespace OAI.NumberTheory.ExtendedRiemannHypothesis.Primes
 
-/-- The certificate needs a prime between z^5 and 2 z^7. At this scale
-a bound for each individual factor of a binomial coefficient suffices. -/
+/-- Consecutive multiples control the corresponding binomial coefficient.
+At each step we subtract multiples on the two adjacent shorter intervals. -/
+private lemma block_dvd {M : ℕ} (a k : ℕ) (h : ∀ j, a ≤ j → j ≤ a+k → j ∣ M) :
+    a * (a+k).choose k ∣ M := by
+  induction k generalizing a with
+  | zero => simpa using h a le_rfl (by omega)
+  | succ k ih =>
+    have hl := ih a (fun j hj he => h j hj (by omega))
+    have hr := ih (a+1) (fun j hj he => h j (by omega) (by omega))
+    let D := a * (a+k+1).choose (k+1)
+    have el : (k+1)*D = (a+k+1) * (a * (a+k).choose k) := by
+      unfold D
+      rw [mul_left_comm, mul_comm (k+1), ← Nat.add_one_mul_choose_eq]
+      ring
+    have er : (k+1)*D = a * ((a+1) * (a+1+k).choose k) := by
+      unfold D
+      rw [mul_left_comm, mul_comm (k+1), Nat.choose_succ_right_eq,
+        show a+k+1-k = a+1 by omega, show a+1+k = a+k+1 by omega]
+      ring
+    have h₁ : (k+1)*D ∣ (a+k+1)*M := el.symm ▸ Nat.mul_dvd_mul_left _ hl
+    have h₂ : (k+1)*D ∣ a*M := er.symm ▸ Nat.mul_dvd_mul_left _ hr
+    rw [add_assoc a k 1, add_mul a (k+1) M] at h₁
+    exact (Nat.mul_dvd_mul_iff_left (Nat.succ_pos k)).mp ((Nat.dvd_add_iff_right h₂).mpr h₁)
+
+/-- A direct induction using consecutive rows of Pascal's triangle. -/
+private lemma middle_large (n : ℕ) (hn : 4 ≤ n) :
+    4^n < n * (2*n).choose n := by
+  induction n, hn using Nat.le_induction with
+  | base => decide
+  | succ n hn ih =>
+    have h := Nat.choose_mul_succ_eq (2*n) n
+    rw [show 2*n+1-n = n+1 by omega] at h
+    calc
+      4^(n+1) = 4 * 4^n := pow_succ' _ _
+      _ < 4 * (n * (2*n).choose n) := Nat.mul_lt_mul_of_pos_left ih (by decide)
+      _ ≤ 2 * ((2*n).choose n * (2*n+1)) := by nlinarith
+      _ = (n+1) * (2*(n+1)).choose (n+1) := by
+        rw [h, show 2*(n+1) = 2*n+1+1 by omega, mul_comm (n+1),
+          ← Nat.add_one_mul_choose_eq]
+        ring
+
+/-- As long as the total product is at most y², four factors bounded by y
+can be merged into three by combining one of two disjoint pairs. -/
+private lemma three_factors {N y : ℕ} (hy : 1 ≤ y) (hN : N ≤ y^2)
+    (hp : ∀ p : ℕ, p.Prime → p ≤ N → p ≤ y) (m : ℕ) (hm : 1 ≤ m) (hn : m ≤ N) :
+    ∃ a b c : ℕ, a ≤ y ∧ b ≤ y ∧ c ≤ y ∧ m = a*b*c := by
+  induction m using Nat.strong_induction_on with
+  | ind m ih =>
+    by_cases h : m = 1
+    · exact ⟨1,1,1,hy,hy,hy,by simpa using h⟩
+    obtain ⟨p,hp',k,rfl⟩ := Nat.exists_prime_and_dvd h
+    have hk : 0 < k := by by_contra! e; simp [Nat.eq_zero_of_le_zero e] at hm
+    have hpk : k < p*k := by simpa using Nat.mul_lt_mul_of_pos_right hp'.one_lt hk
+    obtain ⟨a,b,c,ha,hb,hc,rfl⟩ := ih k hpk hk (hpk.le.trans hn)
+    by_cases hl : p*a ≤ y
+    · exact ⟨p*a,b,c,hl,hb,hc,by ring⟩
+    have hr : b*c ≤ y := by
+      by_contra! ht
+      have hlt := Nat.mul_lt_mul_of_lt_of_lt (Nat.lt_of_not_ge hl) ht
+      rw [← pow_two, show p*a*(b*c) = p*(a*b*c) by ring] at hlt
+      exact hlt.not_ge (hn.trans hN)
+    have hpy := hp p hp' ((Nat.le_mul_of_pos_right p hk).trans hn)
+    exact ⟨p,a,b*c,hpy,ha,hr,by ring⟩
+
+/-- A prime in the range needed for the certificate. -/
 private lemma prime_in_power_interval (z : ℕ) (hz : 0 < z) :
     ∃ p : ℕ, p.Prime ∧ z^5 < p ∧ p ≤ 2 * z^7 := by
   by_cases hl : 4 ≤ z
-  · have hg : 2 * z^7 ≤ 2^(z^2) := by
+  · have hg : z^15 ≤ 4^(z^2) := by
       clear hz
       induction z, hl using Nat.le_induction with
       | base => decide
       | succ z hz ih =>
         calc
-          2 * (z+1)^7 ≤ 2 * (2*z)^7 := Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (by omega) _)
-          _ = 2^7 * (2 * z^7) := by ring
-          _ ≤ 2^7 * 2^(z^2) := Nat.mul_le_mul_left _ ih
-          _ ≤ 2^((z+1)^2) := by
+          (z+1)^15 ≤ (2*z)^15 := Nat.pow_le_pow_left (by omega) _
+          _ = 2^15 * z^15 := mul_pow _ _ _
+          _ ≤ 4^8 * 4^(z^2) := Nat.mul_le_mul (by decide) ih
+          _ ≤ 4^((z+1)^2) := by
             rw [← pow_add]
             exact Nat.pow_le_pow_right (by decide) (by nlinarith)
-    have h57 : z^5 ≤ z^7 := Nat.pow_le_pow_right hz (by decide)
     have h5 : 4 ≤ z^5 := hl.trans (Nat.le_self_pow (by decide) z)
-    have hlow := Nat.four_pow_lt_mul_centralBinom (z^7) (h5.trans h57)
-    contrapose! hlow
-    have hb : Nat.centralBinom (z^7) ≤ (2*z^7)^(z^5+1) := by
-      let f (p : ℕ) := p ^ (Nat.centralBinom (z^7)).factorization p
+    have h7 : 4 ≤ z^7 := hl.trans (Nat.le_self_pow (by decide) z)
+    have hN : 2*z^7 ≤ (z^5)^2 := by
       calc
-        Nat.centralBinom (z^7) = ∏ p ∈ Finset.range (z^5+1), f p := by
-          refine ((Finset.prod_subset (s₁ := Finset.range (z^5+1))
-            (s₂ := Finset.range (2*z^7+1)) ?_ ?_).trans
-              (Nat.prod_pow_factorization_centralBinom (z^7))).symm
-          · exact Finset.range_mono (by omega)
-          · intro p hp hp'
-            have hn : ¬ p.Prime := by
-              rw [Finset.mem_range] at hp hp'
-              intro h
-              have := hlow p h (by omega)
-              omega
-            exact (congrArg (p ^ ·) (Nat.factorization_eq_zero_of_not_prime _ hn)).trans (pow_zero _)
-        _ ≤ ∏ _p ∈ Finset.range (z^5+1), 2*z^7 :=
-          Finset.prod_le_prod fun p _ => Nat.pow_factorization_choose_le (by positivity)
-        _ = _ := by rw [Finset.prod_const, Finset.card_range]
+        _ ≤ z^3 * z^7 := Nat.mul_le_mul_right _ ((by omega : 2 ≤ z).trans
+          (Nat.le_self_pow (by decide) _))
+        _ = _ := by ring
+    by_contra! hp
+    have hsmall (p : ℕ) (h : p.Prime) (hle : p ≤ 2*z^7) : p ≤ z^5 :=
+      le_of_not_gt fun he => (hp p h he).not_ge hle
+    have hd : z^7 * (2*z^7).choose (z^7) ∣ (z^5).factorial^3 := by
+      rw [two_mul]
+      apply block_dvd
+      intro j hj hu
+      have hj' : 1 ≤ j := by omega
+      obtain ⟨a,b,c,ha,hb,hc,rfl⟩ := three_factors (by omega) hN hsmall j hj' (by omega)
+      have ha' : 0 < a := by by_contra! h; simp [Nat.eq_zero_of_le_zero h] at hj'
+      have hb' : 0 < b := by by_contra! h; simp [Nat.eq_zero_of_le_zero h] at hj'
+      have hc' : 0 < c := by by_contra! h; simp [Nat.eq_zero_of_le_zero h] at hj'
+      rw [pow_succ, pow_two]
+      exact Nat.mul_dvd_mul (Nat.mul_dvd_mul (Nat.dvd_factorial ha' ha)
+        (Nat.dvd_factorial hb' hb)) (Nat.dvd_factorial hc' hc)
+    apply (middle_large _ h7).not_ge
     calc
-      _ ≤ 2*z^7 * (2*z^7)^(z^5+1) := Nat.mul_le_mul (by omega) hb
-      _ = (2*z^7)^(z^5+2) := (pow_succ' _ _).symm
-      _ ≤ (2^(z^2))^(z^5+2) := Nat.pow_le_pow_left hg _
-      _ ≤ (2^2)^(z^7) := by
-        rw [← pow_mul, ← pow_mul]
-        refine Nat.pow_le_pow_right (by decide) ?_
-        calc
-          z^2 * (z^5+2) ≤ z^2 * (2*z^5) := Nat.mul_le_mul_left _ (by omega)
-          _ = 2 * z^7 := by ring
-      _ = _ := rfl
+      _ ≤ (z^5).factorial^3 := Nat.le_of_dvd (pow_pos (Nat.factorial_pos _) _) hd
+      _ ≤ ((z^5)^(z^5))^3 := Nat.pow_le_pow_left (Nat.factorial_le_pow _) _
+      _ = (z^15)^(z^5) := by rw [← pow_mul, ← pow_mul, ← pow_mul]; ring_nf
+      _ ≤ (4^(z^2))^(z^5) := Nat.pow_le_pow_left hg _
+      _ = _ := by rw [← pow_mul, ← pow_add]
   · have hs : z = 1 ∨ z = 2 ∨ z = 3 := by omega
     rcases hs with rfl | rfl | rfl
     · exact ⟨2, by decide⟩
     · exact ⟨37, by decide⟩
-    · exact ⟨251, by decide⟩
+    · exact ⟨251, by decide +kernel⟩
 
 /-- Search upward from z^5 + 1, with an explicit proof of termination. -/
 def auxiliaryPrime (z : ℕ) (hz : 0 < z) :
@@ -149515,34 +148919,13 @@ end
 
 open Takagi.RightZeta
 
-/-
-Copyright (c) 2023, 2024 Michael Stoll. All rights reserved.
-Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Michael Stoll
-
-The two Summable lemmas and the logarithmic product formula are adapted
-from Mathlib.NumberTheory.EulerProduct.Basic and .ExpLog (Mathlib v4.36.0).
-The finite sieve below gives a direct proof without smooth numbers.
--/
+/-! A finite sieve multiplies the Dirichlet series by one factor per excluded prime.
+As the finite set grows, only the term at one survives. The uniform estimate also
+lets us differentiate on a smaller half-plane. -/
 section
+set_option autoImplicit false
 open Complex
 open scoped Topology
-
-lemma Summable.norm_lt_one {F : Type*} [NormedDivisionRing F] [CompleteSpace F] {f : ℕ →* F}
-    (hsum : Summable f) {p : ℕ} (hp : 1 < p) :
-    ‖f p‖ < 1 := by
-  refine summable_geometric_iff_norm_lt_one.mp ?_
-  simp_rw [← map_pow]
-  exact hsum.comp_injective <| Nat.pow_right_injective hp
-
-lemma Summable.clog_one_sub {α : Type*} {f : α → ℂ} (hsum : Summable f) :
-    Summable fun n ↦ log (1 - f n) := by
-  have hg : DifferentiableAt ℂ (fun z ↦ log (1 - z)) 0 := by
-    have : 1 - 0 ∈ slitPlane := (sub_zero (1 : ℂ)).symm ▸ one_mem_slitPlane
-    fun_prop
-  have : (fun z ↦ log (1 - z)) =O[𝓝 0] id := by
-    simpa only [sub_zero, log_one] using! hg.isBigO_sub
-  exact this.comp_summable hsum
 
 namespace EulerProduct
 
@@ -149608,48 +148991,6 @@ private lemma sieve {f : ℕ →*₀ ℂ} (hf : Summable f) (S : Finset Nat.Prim
       · rw [show g n = 0 from Set.indicator_of_notMem hn _,
           Set.indicator_of_notMem (mt hi'.mp (fun h => hn h.2))]
 
-private lemma sieve_limit {f : ℕ →*₀ ℂ} (hf : Summable f) :
-    Tendsto (fun S : Finset Nat.Primes => ∑' n, (survivors S).indicator f n) atTop (𝓝 1) := by
-  have pick (n : ℕ) : ∃ p : Nat.Primes, n ≠ 1 → p.val ∣ n := by
-    by_cases hn : n = 1
-    · exact ⟨⟨2, Nat.prime_two⟩, fun h => (h hn).elim⟩
-    obtain ⟨q,hq,hd⟩ := Nat.exists_prime_and_dvd hn
-    exact ⟨⟨q,hq⟩, fun _ => hd⟩
-  choose p hp using pick
-  rw [Metric.tendsto_nhds]
-  intro ε hε
-  obtain ⟨T, hT⟩ := summable_iff_tsum_vanishing.mp hf (Metric.ball 0 ε)
-    (Metric.ball_mem_nhds 0 hε)
-  filter_upwards [eventually_ge_atTop (T.image p)] with S hS
-  let B := survivors S
-  have hd : Disjoint (B \ {1}) (↑T : Set ℕ) := by
-    refine Set.disjoint_left.mpr ?_
-    intro n hn ht
-    exact hn.1 (p n) (hS (mem_image_of_mem p ht)) (hp n hn.2)
-  have hone : ({1} : Set ℕ) ⊆ B :=
-    Set.singleton_subset_iff.mpr fun q _ => q.prop.not_dvd_one
-  have h := Summable.tsum_union_of_disjoint (Set.disjoint_sdiff_right (s := {1}) (t := B))
-    (hf.subtype _) (hf.subtype _)
-  rw [Set.union_sdiff_cancel hone, tsum_singleton, map_one] at h
-  rw [← _root_.tsum_subtype, h, dist_eq_norm, add_sub_cancel_left]
-  exact mem_ball_zero_iff.mp (hT _ hd)
-
-set_option backward.isDefEq.respectTransparency false in
-theorem exp_tsum_primes_log_eq_tsum {f : ℕ →*₀ ℂ} (hsum : Summable (‖f ·‖)) :
-    exp (∑' p : Nat.Primes, -log (1 - f p)) = ∑' n : ℕ, f n := by
-  have hs {p : ℕ} (hp : 1 < p) : ‖f p‖ < 1 := hsum.of_norm.norm_lt_one (f := f.toMonoidHom) hp
-  have hp (p : Nat.Primes) : 1 - f p ≠ 0 :=
-    fun h ↦ (norm_one (α := ℂ) ▸ (sub_eq_zero.mp h) ▸ hs p.prop.one_lt).false
-  have H : HasProd (fun p : Nat.Primes => 1 - f p) (exp (∑' p : Nat.Primes, log (1 - f p))) := by
-    simpa only [Function.comp_def, exp_log (hp _)] using!
-      (hsum.of_norm.clog_one_sub.subtype Nat.Prime).hasSum.cexp
-  have hlim : Tendsto (fun S : Finset Nat.Primes => (∏ p ∈ S, (1 - f p)) * ∑' n, f n)
-      atTop (𝓝 (exp (∑' p : Nat.Primes, log (1 - f p)) * ∑' n, f n)) :=
-    Tendsto.mul_const _ H
-  simp_rw [sieve hsum.of_norm] at hlim
-  rw [tsum_neg, exp_neg]
-  exact inv_eq_of_mul_eq_one_right (tendsto_nhds_unique hlim (sieve_limit hsum.of_norm))
-
 end EulerProduct
 end
 
@@ -149689,41 +149030,100 @@ private lemma weight_summable {s : ℂ} (hs : 1 < s.re) :
   change Summable (fun n : ℕ ↦ ‖(n : ℂ) ^ (-s)‖)
   simpa only [cpow_neg, one_div] using (summable_one_div_nat_cpow.mpr hs).norm
 
-private lemma logs_summable {s : ℂ} (hs : 1 < s.re) :
-    Summable (fun p : Nat.Primes ↦ -log (1 - (p : ℂ) ^ (-s))) :=
-  (weight_summable hs).of_norm.clog_one_sub.neg.subtype Nat.Prime
+private noncomputable def factor (p : Nat.Primes) (s : ℂ) : ℂ :=
+  1 - (p.val : ℂ) ^ (-s)
 
-private lemma log_product {s : ℂ} (hs : 1 < s.re) :
-    exp (∑' p : Nat.Primes, -log (1 - (p : ℂ) ^ (-s))) = riemannZeta s := by
-  refine (EulerProduct.exp_tsum_primes_log_eq_tsum (weight_summable hs)).trans ?_
-  change (∑' n : ℕ, (n : ℂ) ^ (-s)) = riemannZeta s
-  simp only [zeta_eq_tsum_one_div_nat_cpow hs, cpow_neg, one_div]
+private noncomputable def sieved (S : Finset Nat.Primes) (s : ℂ) : ℂ :=
+  (∏ p ∈ S, factor p s) * riemannZeta s
 
-/-- The nth Taylor coefficient has the sign of 2(1 + Re(z^n))². -/
+open EulerProduct Finset in
+/-- The surviving terms other than one lie in the tail of a fixed convergent series. -/
+private lemma sieve_limit {σ : ℝ} (hσ : 1 < σ) :
+    TendstoUniformlyOn sieved (fun _ ↦ 1) atTop {z : ℂ | σ < z.re} := by
+  have pick (n : ℕ) : ∃ p : Nat.Primes, n ≠ 1 → p.val ∣ n := by
+    by_cases hn : n = 1
+    · exact ⟨⟨2, Nat.prime_two⟩, fun h => (h hn).elim⟩
+    obtain ⟨q,hq,hd⟩ := Nat.exists_prime_and_dvd hn
+    exact ⟨⟨q,hq⟩, fun _ => hd⟩
+  choose p hp using pick
+  rw [Metric.tendstoUniformlyOn_iff]
+  intro ε hε
+  have hsum := Real.summable_nat_rpow.mpr (show -σ < -1 by linarith)
+  obtain ⟨T, hT⟩ := summable_iff_tsum_vanishing.mp hsum (Metric.ball 0 ε)
+    (Metric.ball_mem_nhds 0 hε)
+  filter_upwards [eventually_ge_atTop (T.image p)] with S hS z hz
+  have hz' : 1 < z.re := hσ.trans hz
+  have hf := weight_summable hz'
+  have he : riemannZeta z = ∑' n, weight hz' n := by
+    change riemannZeta z = ∑' n : ℕ, (n : ℂ) ^ (-z)
+    simp only [zeta_eq_tsum_one_div_nat_cpow hz', cpow_neg, one_div]
+  rw [dist_comm, sieved, he]
+  change dist ((∏ p ∈ S, (1 - weight hz' p)) * ∑' n, weight hz' n) 1 < ε
+  rw [sieve hf.of_norm]
+  let B := survivors S
+  have hd : Disjoint (B \ {1}) (↑T : Set ℕ) := by
+    refine Set.disjoint_left.mpr ?_
+    intro n hn ht
+    exact hn.1 (p n) (hS (mem_image_of_mem p ht)) (hp n hn.2)
+  have hone : ({1} : Set ℕ) ⊆ B :=
+    Set.singleton_subset_iff.mpr fun q _ => q.prop.not_dvd_one
+  have h := Summable.tsum_union_of_disjoint (Set.disjoint_sdiff_right (s := {1}) (t := B))
+    (hf.of_norm.subtype _) (hf.of_norm.subtype _)
+  rw [Set.union_sdiff_cancel hone, tsum_singleton, map_one] at h
+  rw [← _root_.tsum_subtype, h, dist_eq_norm, add_sub_cancel_left]
+  have ht := mem_ball_zero_iff.mp (hT _ hd)
+  rw [Real.norm_eq_abs] at ht
+  refine (norm_tsum_le_tsum_norm (hf.subtype _)).trans_lt
+    ((Summable.tsum_le_tsum ?_ (hf.subtype _) (hsum.subtype _)).trans_lt (lt_of_le_of_lt (le_abs_self _) ht))
+  intro n
+  change ‖weight hz' n.val‖ ≤ (n.val : ℝ) ^ (-σ)
+  rcases n.val.eq_zero_or_pos with hn | hn
+  · rw [hn, map_zero, norm_zero]
+    positivity
+  change ‖(n.val : ℂ) ^ (-z)‖ ≤ _
+  rw [norm_natCast_cpow_of_pos hn, neg_re]
+  exact Real.rpow_le_rpow_of_exponent_le (by exact_mod_cast hn) (neg_le_neg (le_of_lt hz))
+
+private lemma sieved_tendsto {s : ℂ} (hs : 1 < s.re) :
+    Tendsto (fun S => sieved S s) atTop (𝓝 1) := by
+  obtain ⟨σ,hσ,h⟩ := exists_between hs
+  exact (sieve_limit hσ).tendstoLocallyUniformlyOn.tendsto_at h
+
+/-- Pair the three factors as X²Y. The inequality 2X + Y ≤ 3 follows
+from completing the square, and X²(3 - 2X) ≤ 1. -/
 private lemma local_341 {a : ℝ} (ha₀ : 0 ≤ a) (ha₁ : a < 1) {z : ℂ} (hz : ‖z‖ = 1) :
-    0 ≤ 3 * (-log (1 - a)).re + 4 * (-log (1 - a * z)).re +
-      (-log (1 - a * z ^ 2)).re := by
-  have h₀ : ‖(a : ℂ)‖ < 1 := by rwa [Complex.norm_of_nonneg ha₀]
-  have h₁ : ‖a * z‖ < 1 := by rwa [norm_mul, hz, mul_one]
-  have h₂ : ‖a * z ^ 2‖ < 1 := by rwa [norm_mul, norm_pow, hz, one_pow, mul_one]
-  rw [← ((hasSum_re <| hasSum_taylorSeries_neg_log h₀).mul_left 3).add
-    ((hasSum_re <| hasSum_taylorSeries_neg_log h₁).mul_left 4) |>.add
-    (hasSum_re <| hasSum_taylorSeries_neg_log h₂) |>.tsum_eq]
-  refine tsum_nonneg fun n ↦ ?_
-  simp only [← ofReal_pow, div_natCast_re, ofReal_re, mul_pow, mul_re, ofReal_im, zero_mul,
-    sub_zero]
-  rcases n.eq_zero_or_pos with rfl | hn
-  · simp
-  · simp only [← mul_div_assoc, ← add_div]
-    refine div_nonneg ?_ n.cast_nonneg
-    rw [← pow_mul, pow_mul', sq, mul_re, ← sq, ← sq, ← sq_norm_sub_sq_re, norm_pow, hz]
-    convert (show 0 ≤ 2 * a ^ n * ((z ^ n).re + 1) ^ 2 by positivity) using 1
+    ‖(1 - a : ℂ)^3 * (1 - a*z)^4 * (1 - a*z^2)‖ ≤ 1 := by
+  have hsq (w : ℂ) (hw : ‖w‖ = 1) : ‖1 - a*w‖ ^ 2 = 1 + a^2 - 2*a*w.re := by
+    rw [Complex.sq_norm, Complex.normSq_sub, ← Complex.sq_norm, ← Complex.sq_norm, norm_mul, norm_one,
+      Complex.norm_of_nonneg ha₀, hw, one_mul, Complex.conj_re, mul_re, ofReal_re, ofReal_im]
     ring
+  have hre : (z ^ 2).re = 2 * z.re ^ 2 - 1 := by
+    rw [sq, mul_re]
+    rw [← sq, ← sq, ← sq_norm_sub_sq_re, hz]
+    ring
+  let X := (1-a) * ‖1 - a*z‖ ^ 2
+  let Y := (1-a) * ‖1 - a*z^2‖
+  have hX : 0 ≤ X := mul_nonneg (sub_nonneg.mpr ha₁.le) (sq_nonneg _)
+  have hXY : 2 * X + Y ≤ 3 := by
+    have h : 2 * Y ≤ (1-a)^2 + ‖1 - a*z^2‖ ^ 2 := by
+      unfold Y
+      nlinarith [sq_nonneg (1-a - ‖1 - a*z^2‖)]
+    rw [hsq _ (by rw [norm_pow, hz, one_pow]), hre] at h
+    unfold X
+    rw [hsq z hz]
+    linarith only [h, sq_nonneg a, mul_nonneg ha₀ (sq_nonneg (1 + z.re - a))]
+  rw [norm_mul, norm_mul, norm_pow, norm_pow, ← ofReal_one, ← ofReal_sub,
+    Complex.norm_of_nonneg (sub_nonneg.mpr ha₁.le)]
+  calc
+    _ = X^2 * Y := by unfold X Y; push_cast; ring
+    _ ≤ X^2 * (3 - 2 * X) := mul_le_mul_of_nonneg_left (by linarith) (sq_nonneg _)
+    _ ≤ 1 := by linarith only [mul_nonneg (sq_nonneg (X-1)) (by positivity : 0 ≤ 2 * X + 1)]
 
-private lemma prime_341 {n : ℕ} (hn : 2 ≤ n) {x : ℝ} (hx : 1 < x) (y : ℝ) :
-    0 ≤ 3 * (-log (1 - (n : ℂ) ^ (-x : ℂ))).re +
-        4 * (-log (1 - (n : ℂ) ^ (-(x + I * y)))).re +
-        (-log (1 - (n : ℂ) ^ (-(x + 2 * I * y)))).re := by
+private lemma prime_341 (p : Nat.Primes) {x : ℝ} (hx : 1 < x) (y : ℝ) :
+    ‖factor p x ^ 3 * factor p (x + I * y) ^ 4 * factor p (x + 2 * I * y)‖ ≤ 1 := by
+  let n := p.val
+  have hn : 2 ≤ n := p.prop.two_le
+  unfold factor
   have hn₀ : (n : ℂ) ≠ 0 := by exact_mod_cast (show n ≠ 0 by lia)
   have ha : (n : ℝ) ^ (-x) < 1 := by
     rw [Real.rpow_neg (Nat.cast_nonneg n), inv_lt_one_iff₀]
@@ -149737,25 +149137,29 @@ private lemma prime_341 {n : ℕ} (hn : 2 ≤ n) {x : ℝ} (hx : 1 < x) (y : ℝ
     show -(2 * I * y) = (2 : ℕ) * -(I * y) by ring, cpow_nat_mul]
   exact h
 
-/-- The 3–4–1 inequality for ζ follows by summing over primes. -/
+private lemma triple {a b c : ℂ} (h : ‖a^3 * b^4 * c‖ ≤ 1) (x y z : ℂ) :
+    ‖(a*x)^3 * (b*y)^4 * (c*z)‖ ≤ ‖x^3 * y^4 * z‖ := by
+  rw [show (a*x)^3 * (b*y)^4 * (c*z) = (a^3 * b^4 * c) * (x^3 * y^4 * z) by ring,
+    norm_mul]
+  exact mul_le_of_le_one_left (norm_nonneg _) h
+
+/-- Apply the inequality to finite products and take the limit in the sieved sums. -/
 private lemma zeta_341 {x : ℝ} (hx : 1 < x) (y : ℝ) :
     1 ≤ ‖riemannZeta x ^ 3 * riemannZeta (x + I * y) ^ 4 *
       riemannZeta (x + 2 * I * y)‖ := by
   have h₀ : 1 < (x : ℂ).re := hx
   have h₁ : 1 < (x + I * y).re := by simpa
   have h₂ : 1 < (x + 2 * I * y).re := by simpa
-  have H₀ := logs_summable h₀
-  have H₁ := logs_summable h₁
-  have H₂ := logs_summable h₂
-  have hsum₀ := (hasSum_re H₀.hasSum).summable.mul_left 3
-  have hsum₁ := (hasSum_re H₁.hasSum).summable.mul_left 4
-  have hsum₂ := (hasSum_re H₂.hasSum).summable
-  rw [← log_product h₀, ← log_product h₁, ← log_product h₂]
-  simp only [← exp_nat_mul, Nat.cast_ofNat, ← exp_add, norm_exp, add_re, mul_re,
-    re_ofNat, im_ofNat, zero_mul, sub_zero, Real.one_le_exp_iff]
-  rw [re_tsum H₀, re_tsum H₁, re_tsum H₂, ← tsum_mul_left, ← tsum_mul_left,
-    ← hsum₀.tsum_add hsum₁, ← (hsum₀.add hsum₁).tsum_add hsum₂]
-  exact tsum_nonneg fun p : Nat.Primes ↦ prime_341 p.prop.two_le hx y
+  have h := ((((sieved_tendsto h₀).pow 3).mul ((sieved_tendsto h₁).pow 4)).mul
+    (sieved_tendsto h₂)).norm
+  rw [one_pow, one_pow, one_mul, one_mul, norm_one] at h
+  refine le_of_tendsto h <| Eventually.of_forall fun S => ?_
+  let g (p : Nat.Primes) := factor p x ^ 3 * factor p (x + I * y) ^ 4 * factor p (x + 2 * I * y)
+  have hg : ‖∏ p ∈ S, g p‖ ≤ 1 := by
+    rw [norm_prod]
+    exact Finset.prod_le_one₀ (fun p _ => norm_nonneg _) (fun p _ => prime_341 p hx y)
+  simp only [g, Finset.prod_mul_distrib, Finset.prod_pow] at hg
+  exact triple hg _ _ _
 
 private lemma approach (z : ℂ) :
     Tendsto (fun x : ℝ ↦ (x : ℂ) + z) (𝓝[>] 1) (𝓝[≠] (1 + z)) := by
@@ -149808,8 +149212,10 @@ theorem riemannZeta_ne_zero_of_one_le_re {s : ℂ} (hs : 1 ≤ s.re) (hne : s �
     have him : s.im ≠ 0 := fun h => hne (by simpa [h] using hs')
     rw [hs']
     exact line him
-  · rw [← log_product hgt]
-    exact exp_ne_zero _
+  · intro hz
+    have h := sieved_tendsto hgt
+    simp only [sieved, hz, mul_zero] at h
+    exact zero_ne_one (tendsto_nhds_unique tendsto_const_nhds h)
 
 end RH.ZetaLine
 end
@@ -149822,8 +149228,10 @@ namespace OAI.NumberTheory.ExtendedRiemannHypothesis.Primes.Ordinary
 open scoped Classical Topology
 open Filter
 
-/-! Differentiate the locally uniformly convergent logarithm of the Euler product.
-Subtracting the desired weighted prime terms leaves an analytic correction on Re(s) > 1/2. -/
+/-! Take the logarithmic derivative of the finite sieved sums. Their uniform
+limit is one, so the derivatives divided by the sums tend to zero.
+Subtracting the desired weighted prime terms leaves an analytic correction
+on Re(s) > 1/2. -/
 
 section
 open Complex
@@ -149843,52 +149251,104 @@ private lemma norm_u_half (p : Nat.Primes) {s : ℂ} (hs : 1 < s.re) :
     Real.rpow_le_rpow_of_nonpos zero_lt_two h (show (-1:ℝ) ≤ 0 by norm_num)
 
 private lemma deriv_u (p : Nat.Primes) (s : ℂ) :
-    HasDerivAt (u p) (u p s * log (p.val:ℂ) * (-1)) s :=
-  (hasDerivAt_id' s).neg.const_cpow (Or.inl (Nat.cast_ne_zero.mpr p.property.ne_zero))
-
-private def eulerLog (p : Nat.Primes) (s : ℂ) := -log (1 - u p s)
+    HasDerivAt (u p) (u p s * (Real.log p.val : ℂ) * (-1)) s := by
+  rw [ofReal_log (Nat.cast_nonneg _), ofReal_natCast]
+  exact (hasDerivAt_id' s).neg.const_cpow (Or.inl (Nat.cast_ne_zero.mpr p.property.ne_zero))
 
 private def mainTerm (p : Nat.Primes) (s : ℂ) :=
   (Real.log p.val : ℂ) * (u p s / (1 - u p s))
 
-private lemma deriv_term (p : Nat.Primes) {s : ℂ} (hs : 1 < s.re) :
-    HasDerivAt (eulerLog p) (-mainTerm p s) s := by
-  have hm : 1 - u p s ∈ slitPlane := by
-    rw [sub_eq_add_neg]
-    exact mem_slitPlane_of_norm_lt_one (by rw [norm_neg]; linarith [norm_u_half p hs])
-  convert! (((deriv_u p s).const_sub 1).clog hm).neg using 1
-  rw [mainTerm, ofReal_log (Nat.cast_nonneg _), ofReal_natCast]
-  ring
+/-- On a small circle the divided differences are uniformly Cauchy, since their
+denominator has fixed length. Maximum modulus carries this estimate to the whole
+disk, including the center where the divided differences are derivatives. -/
+private theorem slope_limit {U : Set ℂ} {s : ℂ} (hU : IsOpen U) (hs : s ∈ U)
+    {F : Finset Nat.Primes → ℂ → ℂ} {f : ℂ → ℂ}
+    (h : TendstoUniformlyOn F f atTop U) (hd : ∀ S, DifferentiableOn ℂ (F S) U) :
+    DifferentiableAt ℂ f s ∧ Tendsto (fun S => deriv (F S) s) atTop (𝓝 (deriv f s)) := by
+  obtain ⟨r,hr,hrU⟩ := Metric.nhds_basis_closedBall.mem_iff.mp (hU.mem_nhds hs)
+  let D (S : Finset Nat.Primes) := dslope (F S) s
+  have hD (S) : DifferentiableOn ℂ (D S) U :=
+    (Complex.differentiableOn_dslope (hU.mem_nhds hs)).mpr (hd S)
+  have hc : UniformCauchySeqOn D atTop (Metric.ball s r) := by
+    rw [Metric.uniformCauchySeqOn_iff]
+    intro ε hε
+    obtain ⟨S,hS⟩ := Metric.uniformCauchySeqOn_iff.mp h.uniformCauchySeqOn
+      (ε*r/4) (by positivity)
+    refine ⟨S, fun A ha B hb z hz => ?_⟩
+    rw [dist_eq_norm]
+    refine lt_of_le_of_lt ?_ (half_lt_self hε)
+    refine Complex.norm_le_of_forall_mem_frontier_norm_le Metric.isBounded_ball
+      (((hD A).sub (hD B)).diffContOnCl_ball hrU) ?_ (subset_closure hz)
+    intro w hw
+    rw [frontier_ball _ hr.ne', Metric.mem_sphere] at hw
+    have hwU := hrU (Metric.mem_closedBall.mpr hw.le)
+    have hv : ‖(w - s) • (D A w - D B w)‖ ≤ ε/2 * r := by
+      rw [smul_sub]
+      simp only [D, sub_smul_dslope]
+      rw [sub_sub_sub_comm]
+      refine (norm_sub_le _ _).trans ?_
+      rw [← dist_eq_norm, ← dist_eq_norm]
+      linarith [hS A ha B hb w hwU, hS A ha B hb s hs]
+    rw [norm_smul, ← dist_eq_norm, hw, mul_comm] at hv
+    exact le_of_mul_le_mul_right hv hr
+  obtain ⟨d,hdlim⟩ := cauchy_map_iff_exists_tendsto.mp (hc.cauchy_map (Metric.mem_ball_self hr))
+  let g := Function.update (slope f s) s d
+  have hu : TendstoUniformlyOn D g atTop (Metric.ball s r) := by
+    apply hc.tendstoUniformlyOn_of_tendsto
+    intro z hz
+    by_cases e : z = s
+    · subst z; simpa [g] using hdlim
+    have hzU := hrU (Metric.ball_subset_closedBall hz)
+    simpa only [D, g, Function.update_of_ne e, dslope_of_ne _ e, slope_def_field] using
+      ((h.tendsto_at hzU).sub (h.tendsto_at hs)).div_const (z - s)
+  have hg : ContinuousAt g s :=
+    (hu.continuousOn (Eventually.of_forall fun S =>
+      (hD S).continuousOn.mono (Metric.ball_subset_closedBall.trans hrU)).frequently).continuousAt
+      (Metric.ball_mem_nhds s hr)
+  have hf : HasDerivAt f d s := hasDerivAt_iff_tendsto_slope.mpr
+    (continuousAt_update_same.mp hg)
+  refine ⟨hf.differentiableAt, ?_⟩
+  simpa only [D, dslope_same, hf.deriv] using hdlim
 
+open RH.ZetaLine in
 private lemma log_deriv {s : ℂ} (hs : 1 < s.re) :
     HasSum (fun p : Nat.Primes => mainTerm p s) (-logDeriv riemannZeta s) := by
-  obtain ⟨σ, hσ, hsσ⟩ := exists_between hs
+  obtain ⟨σ,hσ,hsσ⟩ := exists_between hs
   let U := {z : ℂ | σ < z.re}
   have hU : IsOpen U := isOpen_lt continuous_const continuous_re
-  have hf : ∀ p, DifferentiableOn ℂ (eulerLog p) U := fun p z hz =>
-    (deriv_term p (s := z) (hσ.trans hz)).differentiableAt.differentiableWithinAt
-  have hu : Summable (fun p : Nat.Primes => 3/2 * (p.val:ℝ)^(-σ)) :=
-    ((Real.summable_nat_rpow.mpr (show -σ < -1 by linarith)).subtype Nat.Prime).mul_left _
-  have hb : ∀ p, ∀ z ∈ U, ‖eulerLog p z‖ ≤ 3/2 * (p.val:ℝ)^(-σ) := by
-    intro p z hz
-    rw [eulerLog, norm_neg, sub_eq_add_neg]
-    refine (norm_log_one_add_half_le_self (by rw [norm_neg]; exact norm_u_half p (hσ.trans hz))).trans ?_
-    rw [norm_neg]
-    exact mul_le_mul_of_nonneg_left (norm_u_le p (le_of_lt hz)) (by norm_num)
-  have hd := Complex.hasSum_deriv_of_summable_norm hu hf hU hb (show s ∈ U from hsσ)
-  let L := fun z => ∑' p, eulerLog p z
-  have hdif : DifferentiableAt ℂ L s :=
-    (Complex.differentiableOn_tsum_of_summable_norm hu hf hU hb).differentiableAt (hU.mem_nhds hsσ)
-  have he : HasDerivAt riemannZeta (exp (L s) * deriv L s) s :=
-    hdif.hasDerivAt.cexp.congr_of_eventuallyEq
-      (Filter.eventuallyEq_of_mem (hU.mem_nhds hsσ) fun z hz =>
-        (RH.ZetaLine.log_product (s:=z) (hσ.trans hz)).symm)
-  have hlog : logDeriv riemannZeta s = deriv L s := by
-    rw [logDeriv_apply, he.deriv, show riemannZeta s = exp (L s) from
-      (RH.ZetaLine.log_product hs).symm, mul_div_cancel_left₀ _ (exp_ne_zero _)]
-  rw [hlog]
-  refine hd.neg.congr_fun fun p => ?_
-  rw [(deriv_term p hs).deriv, neg_neg]
+  have hf (p : Nat.Primes) (z : ℂ) : DifferentiableAt ℂ (factor p) z :=
+    ((deriv_u p z).const_sub 1).differentiableAt
+  have hn {z : ℂ} (hz : 1 < z.re) : z ≠ 1 := by rintro rfl; simp at hz
+  have hd (S : Finset Nat.Primes) : DifferentiableOn ℂ (sieved S) U := by
+    intro z hz
+    have hz' := hσ.trans hz
+    exact ((DifferentiableAt.fun_finsetProd (u := S) (fun p _ => hf p z)).mul
+      (differentiableAt_riemannZeta (zero_lt_one.trans hz') (hn hz'))).differentiableWithinAt
+  have hlim : Tendsto (fun S => logDeriv (sieved S) s) atTop (𝓝 0) := by
+    have hder := (slope_limit hU (show s ∈ U from hsσ) (sieve_limit hσ) hd).2
+    simpa only [logDeriv_apply, deriv_const, zero_div] using!
+      hder.div (sieved_tendsto hs) one_ne_zero
+  have hl := hlim.sub_const (logDeriv riemannZeta s)
+  rw [zero_sub] at hl
+  have hp (p : Nat.Primes) : factor p s ≠ 0 := by
+    change 1 - u p s ≠ 0
+    intro h
+    have := norm_u_half p hs
+    rw [← sub_eq_zero.mp h, norm_one] at this
+    norm_num at this
+  refine hl.congr fun S => ?_
+  unfold sieved
+  rw [logDeriv_fun_mul s (Finset.prod_ne_zero_iff.mpr fun p _ => hp p)
+      (riemannZeta_ne_zero_of_one_le_re hs.le (hn hs))
+      (DifferentiableAt.fun_finsetProd fun p _ => hf p s)
+      (differentiableAt_riemannZeta (zero_lt_one.trans hs) (hn hs)),
+    add_sub_cancel_right, logDeriv_fun_prod (fun p _ => hp p) (fun p _ => hf p s)]
+  refine Finset.sum_congr rfl fun p _ => ?_
+  change logDeriv (factor p) s = mainTerm p s
+  rw [logDeriv_apply, show deriv (factor p) s = _ from ((deriv_u p s).const_sub 1).deriv,
+    mainTerm]
+  change _ / (1 - u p s) = _
+  ring
 
 private def gap : ℝ := 1 - (2 : ℝ)^(-(1/2:ℝ))
 
@@ -149958,8 +149418,13 @@ lemma correction_analytic {s : ℂ} (hs : 1/2 < s.re) : AnalyticAt ℂ correctio
     apply DifferentiableAt.differentiableWithinAt
     unfold extra
     fun_prop
-  exact (Complex.differentiableOn_tsum_of_summable_norm (majorant_summable hσ) hf hU
-    (fun p z hz => norm_extra_le hσ p (s := z) (le_of_lt hz))).analyticAt (hU.mem_nhds hsσ)
+  have hsum : TendstoUniformlyOn
+      (fun S : Finset Nat.Primes => fun z => ∑ p ∈ S, extra p z) correction atTop U :=
+    tendstoUniformlyOn_tsum (majorant_summable hσ)
+      (fun p z hz => norm_extra_le hσ p (s := z) (le_of_lt hz))
+  have hd : DifferentiableOn ℂ correction U := fun z hz =>
+    (slope_limit hU hz hsum (fun S => DifferentiableOn.fun_sum fun p _ => hf p)).1.differentiableWithinAt
+  exact hd.analyticAt (hU.mem_nhds hsσ)
 
 lemma exact_sum {s : ℂ} (hs : 1 < s.re) :
     HasSum (fun p : Nat.Primes => (dLog p:ℂ) * Complex.exp ((1-s)*Real.log p.val))
@@ -150109,332 +149574,10 @@ end OAI.NumberTheory.ExtendedRiemannHypothesis.Primes
 end
 end
 
--- File RH.Analysis.Windows.FourierTest
+-- Prime windows. The analytic estimate used here is proved in Takagi.Newman.
 section
 set_option autoImplicit false
-
-
-/-!
-# A Tauberian lemma by Fourier testing
-
-We will already have a Chebyshev bound, so use an elementary version
-for bounded functions `f`. If the Laplace transform extends continuously
-to the closed right half-plane, convolutions against kernels with compact
-Fourier support (and some regularity) tend to zero. A nonnegative kernel gives a nearby point
-where the test function is below a prescribed positive threshold.
--/
-
 noncomputable section
-
-namespace OAI.NumberTheory.ExtendedRiemannHypothesis.Primes.WindowTest.Tauberian
-
-open Filter MeasureTheory FourierTransform
-open scoped Topology ComplexConjugate
-
-section
-set_option maxHeartbeats 3000000
-
-/-! ### Kernel -/
-
-private lemma fourier_cont {h : ℝ → ℂ} (hi : Integrable h) : Continuous (𝓕 h) :=
-  VectorFourier.fourierIntegral_continuous Real.continuous_fourierChar
-    (innerSL ℝ).continuous₂ hi
-
-/-- Integration by parts costs one derivative and gains a factor of frequency. -/
-private lemma fourier_freq_bound {h : ℝ → ℂ} (hp : HasCompactSupport h)
-    (hc : ContDiff ℝ (↑(⊤ : ENat)) h) (t : ℝ) :
-    |t| * ‖𝓕 h t‖ ≤ (∫ x, ‖deriv h x‖) / (2 * Real.pi) := by
-  let c : ℂ := ((-2 * Real.pi * t : ℝ) : ℂ) * Complex.I
-  let u (x : ℝ) := Complex.exp ((x : ℂ) * c)
-  have hu (x : ℝ) : HasDerivAt u (c * u x) x := by
-    simpa [u, mul_comm] using ((Complex.hasDerivAt_ofReal x).mul_const c).cexp
-  have huc : Continuous u := continuous_iff_continuousAt.mpr fun x => (hu x).continuousAt
-  have hdc : Continuous (deriv h) := hc.continuous_deriv (by simp)
-  have hp' := hp.deriv
-  have hu' : Continuous (fun x => c * u x) := continuous_const.mul huc
-  have hparts := integral_mul_deriv_eq_deriv_mul_of_integrable
-    (u := u) (u' := fun x => c * u x) (v := h) (v' := deriv h)
-    (fun x _ => hu x) (fun x _ => (hc.differentiable (by simp) x).hasDerivAt)
-    ((huc.mul hdc).integrable_of_hasCompactSupport hp'.mul_left)
-    ((hu'.mul hc.continuous).integrable_of_hasCompactSupport hp.mul_left)
-    ((huc.mul hc.continuous).integrable_of_hasCompactSupport hp.mul_left)
-  have eq (f : ℝ → ℂ) : 𝓕 f t = ∫ x, u x * f x := by
-    rw [Real.fourier_real_eq_integral_exp_smul]
-    have hc' (x : ℝ) : (↑(-2 * Real.pi * x * t) * Complex.I : ℂ) = (x : ℂ) * c := by
-      unfold c
-      push_cast
-      ring
-    simp only [u, hc', smul_eq_mul]
-  have he : 𝓕 (deriv h) t = -(c * 𝓕 h t) := by
-    rw [eq, eq, hparts, ← integral_const_mul]
-    simp_rw [mul_assoc]
-  have hn : ‖c‖ = 2 * Real.pi * |t| := by
-    rw [show c = ((-2 * Real.pi * t : ℝ) : ℂ) * Complex.I from rfl, norm_mul,
-      Complex.norm_I, mul_one, Complex.norm_real, Real.norm_eq_abs, abs_mul, abs_mul,
-      abs_neg, abs_of_pos (by norm_num : (0 : ℝ) < 2), abs_of_pos Real.pi_pos]
-  have hb := Real.norm_fourier_le_integral_norm (deriv h) t
-  rw [he, norm_neg, norm_mul, hn] at hb
-  rw [le_div_iff₀ (by positivity), mul_comm, ← mul_assoc]
-  exact hb
-
-private lemma kernel_bound {h : ℝ → ℂ} (hi : Integrable h) (hp : HasCompactSupport h)
-    (hc : ContDiff ℝ (↑(⊤ : ENat)) h) : Integrable (fun t => ‖𝓕 h t‖ ^ 2) := by
-  let A := ∫ x, ‖h x‖
-  let B := (∫ x, ‖deriv h x‖) / (2 * Real.pi)
-  refine (integrable_inv_one_add_sq.const_mul (A^2 + B^2)).mono'
-    ((fourier_cont hi).norm.pow 2).aestronglyMeasurable ?_
-  filter_upwards [] with t
-  rw [Real.norm_of_nonneg (sq_nonneg _), ← div_eq_mul_inv,
-    le_div_iff₀ (by positivity), mul_add, mul_one, mul_comm _ (t^2), ← mul_pow]
-  apply add_le_add
-  · exact pow_le_pow_left₀ (norm_nonneg _) (Real.norm_fourier_le_integral_norm h t) _
-  · rw [← sq_abs (t * _), abs_mul, abs_of_nonneg (norm_nonneg _)]
-    exact pow_le_pow_left₀ (by positivity) (fourier_freq_bound hp hc t) _
-
-structure Pair where
-  K : ℝ → ℝ
-  g : ℝ → ℂ
-  nn (t) : 0 ≤ K t
-  int : Integrable K
-  pos : 0 < ∫ t, K t
-  cts : Continuous g
-  cpt : HasCompactSupport g
-  fourier (t) : 𝓕 g t = K t
-
-theorem kernel : Nonempty Pair := by
-  obtain ⟨b, _, bp, bc, br, b0⟩ := exists_contDiff_tsupport_subset (n := ⊤)
-    (x := (0 : ℝ)) univ_mem
-  let h (x : ℝ) := (b x : ℂ)
-  have hp : HasCompactSupport h := bp.comp_left Complex.ofReal_zero
-  have hc : ContDiff ℝ (↑(⊤ : ENat)) h := Complex.ofRealCLM.contDiff.comp bc
-  have hint : Integrable h := hc.continuous.integrable_of_hasCompactSupport hp
-  have hh (x) : h x = b x := rfl
-  let j := fun x => h (-x)
-  have jp : HasCompactSupport j := hp.comp_homeomorph (Homeomorph.neg ℝ)
-  have jc : Continuous j := hc.continuous.comp continuous_neg
-  have ji : Integrable j := jc.integrable_of_hasCompactSupport jp
-  have fj (t) : 𝓕 j t = conj (𝓕 h t) := by
-    rw [Real.fourier_real_eq_integral_exp_smul, Real.fourier_real_eq_integral_exp_smul,
-      ← integral_neg_eq_self, ← integral_conj]
-    simp [j, hh, smul_eq_mul, ← Complex.exp_conj, map_ofNat]
-  let K (t) := ‖(𝓕 h) t‖ ^ 2
-  have nn t : 0 ≤ K t := sq_nonneg _
-  have hi : Integrable K := kernel_bound hint hp hc
-
-  refine ⟨K, convolution h j (ContinuousLinearMap.mul ℂ ℂ) volume, nn, hi, ?_,
-    jp.continuous_convolution_right _ hint.locallyIntegrable jc,
-    hp.convolution _ jp, ?_⟩
-  · apply integral_pos_of_integrable_nonneg_ne_zero ((fourier_cont hint).norm.pow 2) hi nn (x := 0)
-    have hb : 0 < ∫ t, b t := integral_pos_of_integrable_nonneg_ne_zero bc.continuous
-      (bc.continuous.integrable_of_hasCompactSupport bp)
-      (fun t => (br ⟨t, rfl⟩).1) (x := 0) (by rw [b0]; simp)
-    have : (𝓕 h) 0 = ((∫ t, b t : ℝ) : ℂ) := by
-      rw [Real.fourier_real_eq_integral_exp_smul]
-      simp [hh, integral_complex_ofReal]
-    simp [K, this, hb.ne']
-  · intro t
-    rw [Real.fourier_mul_convolution_eq hint ji, fj,
-      Complex.mul_conj, Complex.normSq_eq_norm_sq]
-
-end
-
-/-! ### Abel limit -/
-
-theorem swap {f g : ℝ → ℂ} (hf : Integrable f) (hg : Integrable g) :
-    ∫ x, 𝓕 f x * g x = ∫ y, f y * 𝓕 g y := by
-  simpa using! (VectorFourier.integral_fourierIntegral_smul_eq_flip (L := innerₗ ℝ)
-    Real.continuous_fourierChar continuous_inner hf hg)
-
-structure Data (f : ℝ → ℝ) (B : ℝ) (L : ℂ → ℂ) : Prop where
-  meas : Measurable f
-  bound (t) : |f t| ≤ B
-  neg (t) : t < 0 → f t = 0
-  cts : ContinuousOn L {s | 0 ≤ s.re}
-  laplace (s : ℂ) : 0 < s.re →
-    L s = ∫ t : ℝ, Complex.exp (-s * t) * f t
-
-variable {f : ℝ → ℝ} {B : ℝ} {L : ℂ → ℂ} (d : Data f B L)
-
-def damp (f : ℝ → ℝ) (ε t : ℝ) := Complex.exp (-(ε:ℂ) * t) * f t
-
-def z (ε c y : ℝ) : ℂ := ε + 2 * Real.pi * Complex.I * (y / c : ℝ)
-
-theorem z_cts (c : ℝ) : Continuous (fun p : ℝ × ℝ => z p.1 c p.2) := by
-  unfold z
-  fun_prop
-
-theorem z_re (ε c y) : (z ε c y).re = ε := by simp [z, Complex.div_re]
-
-namespace Data
-include d
-
-theorem Bnn : 0 ≤ B := (abs_nonneg _).trans (d.bound 0)
-
-theorem damp_norm {ε} (h : 0 ≤ ε) (t : ℝ) : ‖damp f ε t‖ ≤ B := by
-  by_cases ht : t < 0
-  · simpa [damp, d.neg t ht] using d.Bnn
-  rw [damp, norm_mul, Complex.norm_exp, Complex.norm_real, Real.norm_eq_abs]
-  refine (mul_le_of_le_one_left (abs_nonneg _) (Real.exp_le_one_iff.mpr ?_)).trans (d.bound t)
-  simpa using mul_nonpos_of_nonpos_of_nonneg (neg_nonpos.mpr h) (not_lt.mp ht)
-
-theorem damp_meas (ε) : Measurable (damp f ε) := by
-  unfold damp
-  have := d.meas
-  fun_prop
-
-theorem damp_int {ε} (h : 0 < ε) : Integrable (damp f ε) := by
-  have hi := (integrableOn_exp_mul_Ioi (neg_lt_zero.mpr h) (-1)).integrable_indicator
-    measurableSet_Ioi
-  apply (hi.mul_const B).mono' (d.damp_meas _).aestronglyMeasurable
-  filter_upwards with t
-  by_cases ht : -1 < t
-  · simp only [Set.indicator_of_mem (Set.mem_Ioi.mpr ht)]
-    rw [damp, norm_mul, Complex.norm_exp, Complex.norm_real, Real.norm_eq_abs]
-    simpa using mul_le_mul_of_nonneg_left (d.bound t) (Real.exp_pos (-ε*t)).le
-  · simp [damp, d.neg t (by linarith), ht]
-
-theorem transformed {ε c : ℝ} (h : 0 < ε) (hc : c ≠ 0) (x y : ℝ) :
-    𝓕 (fun t => damp f ε (x + c * t)) y =
-    Complex.exp ((↑(-2 * Real.pi * y * (-(x/c))) : ℂ) * Complex.I) *
-      ((|c⁻¹|:ℝ) • L (z ε c y)) := by
-  rw [d.laplace _ (by rwa [z_re]), ← integral_add_left_eq_self _ x,
-    ← Measure.integral_comp_mul_left, ← integral_const_mul,
-    Real.fourier_real_eq_integral_exp_smul]
-  apply integral_congr_ae
-  filter_upwards with t
-  rw [damp, smul_eq_mul, ← mul_assoc, ← mul_assoc, ← Complex.exp_add, ← Complex.exp_add]
-  suffices (↑(-2 * Real.pi * t * y) : ℂ) * Complex.I + -(ε:ℂ) * ↑(x+c*t) =
-      (↑(-2 * Real.pi * y * (-(x/c))) : ℂ) * Complex.I + -z ε c y * ↑(x+c*t) by rw [this]
-  unfold z
-  push_cast
-  have : (c:ℂ) ≠ 0 := by exact_mod_cast hc
-  field_simp
-  ring
-
-variable (p : Pair)
-
-theorem prelimit {ε c : ℝ} (h : 0 < ε) (hc : c ≠ 0) (x : ℝ) :
-    ∫ t, (p.K t : ℂ) * damp f ε (x + c*t) =
-    𝓕 (fun y => p.g y * ((|c⁻¹|:ℝ) • L (z ε c y))) (-(x/c)) := by
-  rw [Real.fourier_real_eq_integral_exp_smul]
-  simp_rw [← p.fourier]
-  rw [swap (p.cts.integrable_of_hasCompactSupport p.cpt)
-    (((d.damp_int h).comp_add_left x).comp_mul_left' hc)]
-  congr with y
-  rw [d.transformed h hc, smul_eq_mul, mul_left_comm]
-
-theorem limit {c : ℝ} (hc : c ≠ 0) (x : ℝ) :
-    ((∫ t, p.K t * f (x + c*t) : ℝ) : ℂ) =
-    𝓕 (fun y => p.g y * ((|c⁻¹|:ℝ) • L (z 0 c y))) (-(x/c)) := by
-  have hl : Tendsto (fun ε => ∫ t, (p.K t : ℂ) * damp f ε (x + c*t))
-      (𝓝[>] (0:ℝ)) (𝓝 ((∫ t, p.K t * f (x + c*t) : ℝ) : ℂ)) := by
-    rw [← integral_complex_ofReal]
-    apply tendsto_integral_filter_of_dominated_convergence (fun t => p.K t * B)
-    · exact Eventually.of_forall fun ε => (p.int.ofReal (𝕜 := ℂ)).aestronglyMeasurable.mul
-        ((d.damp_meas ε).comp (by fun_prop)).aestronglyMeasurable
-    · filter_upwards [self_mem_nhdsWithin] with ε h
-      filter_upwards with t
-      rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg (p.nn t)]
-      exact mul_le_mul_of_nonneg_left (d.damp_norm (le_of_lt h) _) (p.nn t)
-    · exact p.int.mul_const B
-    · filter_upwards with t
-      have : ContinuousWithinAt (fun ε => (p.K t : ℂ) * damp f ε (x+c*t)) (Set.Ioi 0) 0 := by
-        unfold damp
-        fun_prop
-      simpa [ContinuousWithinAt, damp] using this
-
-  have hr : ContinuousOn
-      (fun ε => 𝓕 (fun y => p.g y * ((|c⁻¹|:ℝ) • L (z ε c y))) (-(x/c))) (Set.Ici 0) := by
-    simp_rw [Real.fourier_real_eq_integral_exp_smul]
-    apply continuousOn_integral_of_compact_support p.cpt
-    · have hc' : ContinuousOn (fun w : ℝ × ℝ => L (z w.1 c w.2))
-          (Set.Ici 0 ×ˢ Set.univ) := d.cts.comp' (z_cts c).continuousOn fun _ hw =>
-            Set.mem_ofPred.mpr (by rw [z_re]; exact hw.1)
-      have ce : Continuous (fun w : ℝ × ℝ =>
-          Complex.exp ((↑(-2 * Real.pi * w.2 * (-(x/c))) : ℂ) * Complex.I)) := by fun_prop
-      exact ce.continuousOn.smul ((p.cts.comp continuous_snd).continuousOn.mul
-        ((continuousOn_const (c := |c⁻¹|)).smul hc'))
-    · intro ε t _ ht
-      rw [image_eq_zero_of_notMem_tsupport ht, zero_mul, smul_zero]
-  apply tendsto_nhds_unique hl
-  apply ((hr 0 Set.self_mem_Ici).mono Set.Ioi_subset_Ici_self).tendsto.congr'
-  filter_upwards [self_mem_nhdsWithin] with ε h
-  exact (d.prelimit p h hc x).symm
-
-def test (p : Pair) (f : ℝ → ℝ) (c x : ℝ) : ℝ := ∫ t, p.K t * f (x + c*t)
-
-theorem tendsto_test {c : ℝ} (hc : 0 < c) :
-    Tendsto (test p f c) atTop (𝓝 0) := by
-  have : Tendsto (fun x => (test p f c x : ℂ)) atTop (𝓝 0) := by
-    simp_rw [test, d.limit p hc.ne']
-    exact (Real.zero_at_infty_fourier _).comp <| Tendsto.mono_right
-      (tendsto_neg_atTop_atBot.comp (tendsto_id.atTop_div_const hc)) atBot_le_cocompact
-  simpa [Function.comp_def] using (Complex.continuous_re.tendsto 0).comp this
-
-theorem int_test (c x : ℝ) :
-    Integrable (fun t => p.K t * f (x + c*t)) := by
-  refine (p.int.mul_const B).mono'
-    (p.int.aestronglyMeasurable.mul (d.meas.comp (by fun_prop)).aestronglyMeasurable) ?_
-  filter_upwards with t
-  rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg (p.nn t)]
-  exact mul_le_mul_of_nonneg_left (d.bound _) (p.nn t)
-
-/-! ### Unsmoothing -/
-
-theorem visits {δ ε : ℝ} (hδ : 0 < δ) (hε : 0 < ε) (s : ℝ) (hs : |s| = 1) :
-    ∀ᶠ x in atTop, ∃ y : ℝ, |y - x| < δ ∧ s * f y < ε := by
-  obtain ⟨p⟩ := kernel
-  let w (c t : ℝ) := if |c*t| < δ then ε else -B
-  have wm c : Measurable (w c) := by
-    unfold w
-    exact Measurable.ite (measurableSet_lt (by fun_prop) measurable_const)
-      measurable_const measurable_const
-  have hm c : AEStronglyMeasurable (fun t => p.K t * w c t) volume :=
-    p.int.aestronglyMeasurable.mul (wm c).aestronglyMeasurable
-  have hb c t : ‖p.K t * w c t‖ ≤ p.K t * (ε + B) := by
-    rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg (p.nn t)]
-    apply mul_le_mul_of_nonneg_left _ (p.nn t)
-    unfold w
-    rw [abs_le]
-    split <;> constructor <;> linarith [d.Bnn]
-  have ht : Tendsto (fun c => ∫ t, p.K t * w c t)
-      (𝓝[>] (0:ℝ)) (𝓝 ((∫ t, p.K t) * ε)) := by
-    rw [← integral_mul_const]
-    apply tendsto_integral_filter_of_dominated_convergence _
-      (Eventually.of_forall hm)
-      (Eventually.of_forall fun c => Eventually.of_forall (hb c))
-      (p.int.mul_const _)
-
-    filter_upwards with t
-    have hw : Tendsto (fun c => |c*t|) (𝓝[>] (0:ℝ)) (𝓝 0) := by
-      have tt : Tendsto id (𝓝[>] (0:ℝ)) (𝓝 0) := tendsto_nhdsWithin_of_tendsto_nhds tendsto_id
-      simpa using (tt.mul_const t).abs
-    apply tendsto_const_nhds.congr'
-    filter_upwards [hw.eventually (gt_mem_nhds hδ)] with c (hc : |c*t| < δ)
-    simp only [w, ite_eq_left hc]
-  obtain ⟨c,hpos,hc⟩ := ((ht.eventually (lt_mem_nhds (mul_pos p.pos hε))).and self_mem_nhdsWithin).exists
-  have htt : Tendsto (fun x => s * test p f c x) atTop (𝓝 0) := by
-    simpa using (d.tendsto_test p hc).const_mul s
-  filter_upwards [htt.eventually (gt_mem_nhds hpos)] with x hx
-  by_contra! h
-  apply not_le.mpr hx
-  rw [test, ← integral_const_mul]
-  apply integral_mono
-    ((p.int.mul_const _).mono' (hm c) (Eventually.of_forall (hb c)))
-    ((d.int_test p c x).const_mul _)
-  intro t
-  dsimp only
-  rw [mul_left_comm s]
-  apply mul_le_mul_of_nonneg_left _ (p.nn t)
-  unfold w
-  split
-  · exact h _ (by rwa [add_sub_cancel_left])
-  · apply (abs_le.mp ?_).1
-    simpa [abs_mul, hs] using d.bound (x+c*t)
-
-end Data
-
-end OAI.NumberTheory.ExtendedRiemannHypothesis.Primes.WindowTest.Tauberian
 
 namespace OAI.NumberTheory.ExtendedRiemannHypothesis.Primes.WindowTest
 
@@ -150680,18 +149823,19 @@ lemma limit_integral (hw : PrimeAnalytic w r d) (hh : 0 < h) {z : ℂ} (hz : 0 <
   · filter_upwards with t
     exact tendsto_const_nhds.congr' ((cut_stable (w:=v) (h:=h) t).mono fun _ he => by simp only [he])
 
+set_option maxHeartbeats 3000000 in
 /-- For G(z) = d D(1+z) − 1/z and R the box transform, the transform of the
 centered window is G(z) R(z) + (R(z) − R(0))/z. Both terms extend to Re z = 0. -/
 lemma box_data (hw : PrimeAnalytic w r d) (hd : 0 < d) (hh : 0 < h) :
     ∃ L, Data (offset (fun p => d*w p) h) (d * (log 4 * exp h) + h) L := by
   obtain ⟨F,hF,hsum⟩ := hw.hasResidues
   let G (z : ℂ) := (d:ℂ) * (F (z+1) - r 1 / (z+1-1))
-  have hG : ContinuousOn G {z | 0 ≤ z.re} := by
+  have hG : AnalyticOnNhd ℂ G {z | 0 ≤ z.re} := by
     intro z hz
     change 0 ≤ z.re at hz
     have hz' : 1 ≤ (z+1).re := by simpa
-    have hc := (hF (z+1) ((by norm_num : (1:ℝ)/2 < 1).trans_le hz')).continuousAt
-    have hu : ContinuousAt (fun s => F s - r 1 / (s-1)) (z+1) := by
+    have hc := hF (z+1) ((by norm_num : (1:ℝ)/2 < 1).trans_le hz')
+    have hu : AnalyticAt ℂ (fun s => F s - r 1 / (s-1)) (z+1) := by
       by_cases e : z+1 = 1
       · rw [e] at hc ⊢;exact hc
       have rz : r (z+1) = 0 := by
@@ -150699,20 +149843,20 @@ lemma box_data (hw : PrimeAnalytic w r d) (hd : 0 < d) (hh : 0 < h) :
         · exact (hw.boundary _ h.symm).trans (ite_eq_right e)
         exact (hsum _ h).1
       simp only [rz, zero_div, sub_zero] at hc
-      have hquot : ContinuousAt (fun s : ℂ => r 1 / (s-1)) (z+1) := by
-        have hden : ContinuousAt (fun s : ℂ => s-1) (z+1) := by fun_prop
-        exact ContinuousAt.div (f := fun _ : ℂ => r 1) (g := fun s : ℂ => s-1)
-          continuousAt_const hden (sub_ne_zero.mpr e)
+      have hquot : AnalyticAt ℂ (fun s : ℂ => r 1 / (s-1)) (z+1) :=
+        (analyticAt_const (v := r 1)).div
+          (analyticAt_id.sub (analyticAt_const (v := (1 : ℂ)))) (sub_ne_zero.mpr e)
       exact hc.sub hquot
-    have hc₁ : ContinuousAt (fun s : ℂ => s+1) z := by fun_prop
-    exact ((hu.comp (f := fun s : ℂ => s+1) hc₁).const_mul (d:ℂ)).continuousWithinAt
+    have hadd : AnalyticAt ℂ (fun s : ℂ => s+1) z := analyticAt_id.add analyticAt_const
+    exact (analyticAt_const (v := (d : ℂ))).mul (hu.comp (f := fun s : ℂ => s+1) hadd)
   have db : Differentiable ℂ (box h) := diff_slope (f := pulse h) (by unfold pulse;fun_prop)
   refine ⟨(fun z => G z * box h z + dslope (box h) 0 z), ?_, ?_, ?_, ?_, ?_⟩
   · exact measurable_of_tendsto_metrizable' atTop (fun S => cut_meas (w:=fun p => d*w p) (h:=h) S)
       (tendsto_pi_nhds.mpr fun t => tendsto_const_nhds.congr' ((cut_stable t).mono fun _ he => he.symm))
   · exact fun t => cut_bound hw hh _ t
   · exact fun t ht => cut_neg ht _
-  · exact (hG.mul db.continuous.continuousOn).add (diff_slope db).continuous.continuousOn
+  · intro z hz
+    exact ((hG z hz).mul (db.analyticAt z)).add ((diff_slope db).analyticAt z)
   intro z hz
   have hl := limit_integral hw hh hz
   simp_rw [cut_integral hh _ hz] at hl
@@ -150741,7 +149885,7 @@ lemma mem_segment {p : Nat.Primes} (hs : 0 < s) :
   rw [segment, mem_primes, Nat.le_floor_iff' p.prop.ne_zero, le_div_iff₀' hs]
 
 /-- Fit a shortened interval around the nearby point supplied by the
-Fourier test. This step uses positivity but no rate of convergence. -/
+rectangle argument. This step uses positivity but no rate of convergence. -/
 lemma interval (hw : PrimeAnalytic w r d) (hd : 0 < d)
     (ha : 0 < a) (hab : a < b) (ht : t < 1) :
     ∀ᶠ s in 𝓝[>] (0 : ℝ), t * (log b - log a) ≤
@@ -153863,13 +153007,16 @@ theorem correct (a : Labels X) (l : List (Factor X)) (d : X →₀ ℕ) :
       by_cases h : d x = 0
       · simp [h]
       · simpa only [ite_eq_right h, ite_eq_left h, ne_eq] using ih (d - Finsupp.single x 1)
+    have coeffSub (P Q : MvPolynomial X R) :
+        (P - Q).coeff d = P.coeff d - Q.coeff d :=
+      map_sub (MvPolynomial.coeffAddMonoidHom d) P Q
     cases f with
     | side x => exact shifted x
     | head x z =>
-      simp only [entry,List.map_cons,List.prod_cons,poly,sub_mul,MvPolynomial.coeff_sub,
+      simp only [entry,List.map_cons,List.prod_cons,poly,sub_mul,coeffSub,
         MvPolynomial.coeff_C_mul,Int.cast_sub,Int.cast_mul,ih,shifted]
     | both x y z =>
-      simp only [entry,List.map_cons,List.prod_cons,poly,sub_mul,MvPolynomial.coeff_sub,
+      simp only [entry,List.map_cons,List.prod_cons,poly,sub_mul,coeffSub,
         MvPolynomial.coeff_C_mul,Int.cast_sub,Int.cast_mul,ih,shifted]
 
 end LinearRow
@@ -164439,15 +163586,12 @@ theorem fire_shift_table [Finite L] [Finite X] [Finite Y]
     exact le_rfl
 
 open CoefficientTable
-open scoped CoefficientTable.WithPiTopology in
 theorem fire_positive [Finite L] [Finite X] [Finite Y] {t : ℝ} (ht : 0 < t)
     (htap : ∀ y, T.Taps (Signal.rename Sum.inl (z y)) (T.row (.inr y)))
     (hzero : ∀ y l, MvPolynomial.constantCoeff (z y l) = 0)
     (w : BoseWeight K L (X ⊕ Y)) :
     (T.shift z).fire P j₀ t (BoseWeight.shift (fun y => Signal.map j₀ (z y)) w) ≤
       T.fire P j₀ t w := by
-  let : UniformSpace K := ⊥
-  have : DiscreteUniformity K := ⟨rfl⟩
   refine fire_shift_table P j₀ hnv hj₀ T z ht htap fun l e => ?_
   have hzero' : ∀ y l, MvPolynomial.constantCoeff (Signal.map j₀ (z y) l) = 0 := by
     simp [Signal.map_apply, hzero]
@@ -164460,8 +163604,9 @@ theorem fire_positive [Finite L] [Finite X] [Finite Y] {t : ℝ} (ht : 0 < t)
     ← Signal.subst_shiftVar, ← hf, ← map_mul]
   refine positive_table (fun y => ?_) ?_
   · exact hzero' y l
-  refine HasShift.of_continuous f ?_ ?_ ?_ _
-  · rw [hf]; exact continuous_subst h
+  refine HasShift.of_filtered f ?_ ?_ ?_ _
+  · intro n p q ha
+    exact ha.subst h
   · intro q
     rw [hf]
     exact SeriesBlocks.subst_rename_of_eq Sum.inl h (fun x => MvPolynomial.coe_X _) _
@@ -169357,54 +168502,98 @@ section
 set_option autoImplicit false
 
 /-! Cauchy's coefficient bound from a local series identity. -/
-open Metric FormalMultilinearSeries
+open Metric
 noncomputable section
 namespace Disk.Poles
 
-private lemma local_series {f : ℂ → ℂ} {v : ℕ → ℂ}
-    (h : ∀ z : ℂ, ‖z‖ < 1 → HasSum (fun n => v n * z^n) (f z)) :
-    HasFPowerSeriesAt f (ofScalars ℂ v) 0 := by
-  let r : NNReal := 1/2
-  have hr : (r:ℝ) < 1 := by norm_num [r]
-  have hnr : ‖((r:ℝ) : ℂ)‖ < 1 := by simpa using hr
-  refine ⟨(r:ENNReal), ?_, by norm_num [r], ?_⟩
-  · apply le_radius_of_summable
-    simpa only [ofScalars_norm,norm_mul,norm_pow,Complex.norm_real,Real.norm_eq_abs,
-      abs_of_nonneg r.coe_nonneg] using (h _ hnr).summable.norm
-  intro z hz
-  rw [eball_coe,mem_ball_iff_norm,sub_zero] at hz
-  simpa only [ofScalars_apply_eq,smul_eq_mul,zero_add] using h z (hz.trans hr)
+open Complex Filter Set
+open scoped Topology
 
+private lemma circle_term (v : ℕ → ℂ) (k n : ℕ) {r : ℝ} (hr : 0 < r) :
+    ContinuousOn (fun z : ℂ => v n * z^n / z^(k+1)) (sphere (0:ℂ) r) := by
+  intro z hz
+  have h0 : z ≠ 0 := by rintro rfl; simp [hr.ne] at hz
+  apply ContinuousAt.continuousWithinAt
+  fun_prop (disch := exact pow_ne_zero _ h0)
+
+/-- The monomial integrals select the single term of index k. -/
+private lemma circle_poly (v : ℕ → ℂ) (k : ℕ) {r : ℝ} (hr : 0 < r) (N : ℕ) (hN : k < N) :
+    v k * (2 * Real.pi * I) =
+    (∮ z in C(0, r), ∑ n ∈ Finset.range N, v n * z^n / z^(k+1)) := by
+  let t (n : ℕ) (z : ℂ) := v n * z^n / z^(k+1)
+  have hn (z : ℂ) (h : z ∈ sphere (0:ℂ) r) : ‖z‖ = r := by simpa only [mem_sphere,dist_zero_right] using h
+  have nz (z : ℂ) (h : z ∈ sphere (0:ℂ) r) : z ≠ 0 :=
+    norm_pos_iff.mp (hr.trans_eq (hn z h).symm)
+  have ht (n : ℕ) : ContinuousOn (t n) (sphere (0:ℂ) r) := circle_term v k n hr
+  change _ = ∮ z in C(0, r), ∑ n ∈ Finset.range N, t n z
+  rw [circleIntegral.integral_fun_sum (fun i _ => (ht i).circleIntegrable hr.le),
+    Finset.sum_eq_single_of_mem k (Finset.mem_range.mpr hN)]
+  · rw [← circleIntegral.integral_sub_center_inv (0:ℂ) hr.ne',
+      ← circleIntegral.integral_const_mul]
+    apply circleIntegral.integral_congr hr.le
+    intro z hz
+    simp only [t, sub_zero,pow_succ]
+    field_simp [nz z hz]
+  · intro n _ hne
+    have he : (∮ z in C(0, r), t n z) =
+        v n * (∮ z in C(0, r), (z-0)^((n:ℤ)-(k+1:ℕ))) := by
+      rw [← circleIntegral.integral_const_mul]
+      apply circleIntegral.integral_congr hr.le
+      intro z hz
+      simp only [t, sub_zero, zpow_sub₀ (nz z hz), zpow_natCast, mul_div_assoc]
+    rw [he,circleIntegral.integral_sub_zpow_of_ne (by omega), mul_zero]
+
+/-- On a small circle, polynomial partial sums converge uniformly.
+Integrating each term divided by z^(k+1) selects exactly the kth coefficient. -/
+private lemma small_circle {f : ℂ → ℂ} {v : ℕ → ℂ}
+    (hv : ∀ z : ℂ, ‖z‖ < 1 → HasSum (fun n => v n * z^n) (f z))
+    (k : ℕ) {r : ℝ} (hr : 0 < r) (hr' : r < 1) :
+    (∮ z in C(0, r), f z / z^(k+1)) = v k * (2 * Real.pi * I) := by
+  let t (n : ℕ) (z : ℂ) := v n * z^n / z^(k+1)
+  have hn (z : ℂ) (h : z ∈ sphere (0:ℂ) r) : ‖z‖ = r := by simpa only [mem_sphere,dist_zero_right] using h
+  have ht (n : ℕ) : ContinuousOn (t n) (sphere (0:ℂ) r) := circle_term v k n hr
+  have sm : Summable (fun n => ‖v n‖ * r^n / r^(k+1)) := by
+    have h := (hv (r:ℂ) (by simpa only [Complex.norm_of_nonneg hr.le] using hr')).summable.norm.div_const (r^(k+1))
+    simpa only [norm_mul, norm_pow, Complex.norm_of_nonneg hr.le] using h
+  have hu := tendstoUniformlyOn_tsum_nat (f := t) (s := sphere (0:ℂ) r) sm
+    (fun n z hz => by simp only [t, norm_div, norm_mul, norm_pow, hn z hz, le_refl])
+  have lim := (hu.congr_right (g := fun z => f z / z^(k+1)) (fun z hz =>
+    ((hv z ((hn z hz).trans_lt hr')).div_const _).tsum_eq)).tendsto_circleIntegral_of_continuousOn
+      hr.le (Eventually.of_forall fun N => continuousOn_finsetSum _ (fun n _ => ht n))
+  apply tendsto_nhds_unique lim
+  refine tendsto_const_nhds.congr' ?_
+  filter_upwards [eventually_gt_atTop k] with N hN
+  exact circle_poly v k hr N hN
+
+/-- Move the same integral through the annulus, then bound by its boundary maximum. -/
 theorem cauchy_bound {R M : ℝ} (hr : 1 < R) {f : ℂ → ℂ}
     (hf : ∀ z : ℂ, ‖z‖ ≤ R → AnalyticAt ℂ f z)
     (hm : ∀ z : ℂ, ‖z‖ = R → ‖f z‖ ≤ M)
     {v : ℕ → ℂ}
     (hv : ∀ z : ℂ, ‖z‖ < 1 → HasSum (fun n => v n * z^n) (f z))
     (k : ℕ) : ‖v k‖ ≤ M / R^k := by
-  have hr0 : 0 < R := zero_lt_one.trans hr
-  have hd : DifferentiableOn ℂ f (closedBall 0 R) := by
-    intro z hz
-    rw [mem_closedBall_iff_norm,sub_zero] at hz
-    exact (hf z hz).differentiableAt.differentiableWithinAt
-  let t := fun n : ℕ => (n.factorial:ℂ)⁻¹ * iteratedDeriv n f 0
-  have ht : HasFPowerSeriesAt f (ofScalars ℂ t) 0 := by
-    apply local_series
-    intro z hz
-    have hz' : z ∈ ball (0:ℂ) R := by simpa using hz.trans hr
-    convert Complex.hasSum_taylorSeries_on_ball (hd.mono ball_subset_closedBall) hz' using 1
-    funext n
-    simp only [t, sub_zero, smul_eq_mul]
-    ring
-  have eq : v = t := ofScalars_series_injective ℂ ℂ
-    ((local_series hv).eq_formalMultilinearSeries ht)
-  rw [eq]
-  have hdc : DiffContOnCl ℂ f (ball 0 R) :=
-    DifferentiableOn.diffContOnCl (hd.mono closure_ball_subset_closedBall)
-  have hc := Complex.norm_iteratedDeriv_le_of_forall_mem_sphere_norm_le
-    k hr0 hdc (fun z hz => hm z (by simpa using hz))
-  simp only [t,norm_mul,norm_inv,Complex.norm_natCast]
-  rw [inv_mul_le_iff₀ (by positivity), ← mul_div_assoc]
-  exact hc
+  let w (z : ℂ) := f z / z^(k+1)
+  have hR := zero_lt_one.trans hr
+  have hd (z : ℂ) (hz : z ∈ closedBall (0:ℂ) R \ ball 0 (1/2)) :
+      DifferentiableAt ℂ w z := by
+    have h0 : z ≠ 0 := by rintro rfl; simp at hz
+    exact (hf z (by simpa using hz.1)).differentiableAt.div
+      (differentiableAt_id.pow _) (pow_ne_zero _ h0)
+  have eq := circleIntegral_eq_of_differentiable_on_annulus_off_countable
+    (c := 0) (r := 1/2) (R := R) (f := w) (by norm_num) (by linarith)
+    Set.countable_empty (fun z hz => (hd z hz).continuousAt.continuousWithinAt)
+    (fun z hz => hd z ⟨ball_subset_closedBall hz.1.1,fun h => hz.1.2 (ball_subset_closedBall h)⟩)
+  have bd := circleIntegral.norm_two_pi_i_inv_smul_integral_le_of_norm_le_const
+    (c := 0) (f := w) (C := M/R^(k+1)) hR.le (fun z hz => by
+      have hn : ‖z‖ = R := by simpa using hz
+      unfold w
+      rw [norm_div,norm_pow,hn]
+      exact div_le_div_of_nonneg_right (hm z hn) (by positivity))
+  have ne : (2 * Real.pi * I : ℂ) ≠ 0 := by simp [Real.pi_ne_zero]
+  have hsmall : (∮ z in C(0, 1/2), w z) = v k * (2 * Real.pi * I) :=
+    small_circle hv k (by norm_num) (by norm_num)
+  rw [eq,hsmall,smul_eq_mul,mul_comm (v k),inv_mul_cancel_left₀ ne] at bd
+  rwa [pow_succ,← div_div,mul_div_cancel₀ _ hR.ne'] at bd
 
 lemma simple_series {a z : ℂ} (h : ‖z‖ < ‖a‖) (C : ℂ) :
     HasSum (fun k : ℕ => (-C/a) / a^k * z^k) (C / (z-a)) := by

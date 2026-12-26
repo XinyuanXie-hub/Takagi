@@ -1,4 +1,5 @@
-import Mathlib.Analysis.MellinTransform
+import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
+import Mathlib.Analysis.Calculus.ParametricIntegral
 import Mathlib.Analysis.PSeriesComplex
 import Mathlib.MeasureTheory.Function.Floor
 import Mathlib.Analysis.Complex.CauchyIntegral
@@ -6,7 +7,7 @@ import Mathlib.Analysis.Complex.CauchyIntegral
 /-!
 # Zeta on the open right half-plane
 
-We integrate the fractional part against the Mellin kernel. This defines the
+We integrate the fractional part times a power of the variable. This defines the
 pole-free function directly and gives an elementary bound in the strip used
 by the contour argument. On Re(s) > 1 we identify it with the ordinary
 Dirichlet series after restoring the pole.
@@ -29,44 +30,59 @@ private def integrand (s : ℂ) (t : ℝ) : ℂ :=
 
 private def remainder (s : ℂ) := ∫ t in Ioi 1, integrand s t
 
+private lemma integrand_bound (s : ℂ) {t : ℝ} (ht : 1 < t) :
+    ‖integrand s t‖ ≤ t ^ (-s.re - 1) := by
+  have hp := zero_lt_one.trans ht
+  rw [integrand, norm_mul, norm_cpow_eq_rpow_re_of_pos hp, sub_re, neg_re, one_re]
+  apply mul_le_of_le_one_right (by positivity)
+  rw [← ofReal_natCast, ← ofReal_sub, norm_real,
+    Real.norm_of_nonneg (sub_nonneg.mpr (Nat.floor_le hp.le))]
+  linarith [Nat.lt_floor_add_one t]
+
+/-- Local domination on Re z > 2a. Differentiation costs log t, bounded by t^a/a. -/
 private theorem regularity (hs : 0 < s.re) :
     IntegrableOn (integrand s) (Ioi 1) ∧ DifferentiableAt ℂ remainder s := by
-  -- Mellin transform of the fractional part, cut off to t > 1.
-  let f := (Ioi (1 : ℝ)).indicator (fun t ↦ (t : ℂ) - ⌊t⌋₊)
-  have bound (t : ℝ) : ‖f t‖ ≤ 1 := by
-    by_cases ht : t ∈ Ioi (1 : ℝ)
-    · have h : 0 ≤ t - ⌊t⌋₊ := sub_nonneg.mpr (Nat.floor_le (zero_le_one.trans ht.le))
-      unfold f
-      rw [indicator_of_mem ht, ← ofReal_natCast, ← ofReal_sub, norm_real, Real.norm_of_nonneg h]
-      linarith [Nat.lt_floor_add_one t]
-    · simp [f, ht]
-  have hloc : LocallyIntegrableOn f (Ioi 0) volume := by
-    have hm : Measurable f := Measurable.indicator (by fun_prop) measurableSet_Ioi
-    exact ((locallyIntegrable_const (1 : ℝ)).mono hm.aestronglyMeasurable
-      (Eventually.of_forall fun t ↦ by simpa using bound t)).locallyIntegrableOn _
-  have htop : f =O[atTop] fun t ↦ t ^ (-(0 : ℝ)) :=
-    .of_bound 1 (Eventually.of_forall fun t ↦ by simpa using bound t)
-  obtain ⟨b, hb⟩ := exists_lt (-s).re
-  have hbot : f =O[𝓝[>] 0] fun t ↦ t ^ (-b) := by
-    apply IsBigO.of_bound 0
-    filter_upwards [eventually_nhdsWithin_of_eventually_nhds
-      (eventually_lt_nhds zero_lt_one)] with t ht
-    simp [f, ht.not_gt]
-  have hi (z : ℂ) : (fun t : ℝ ↦ (t : ℂ) ^ (-z - 1) • f t) =
-      (Ioi (1 : ℝ)).indicator (integrand z) := by
-    funext t
-    by_cases ht : t ∈ Ioi (1 : ℝ) <;> simp [f, integrand, ht]
-  constructor
-  · have := mellinConvergent_of_isBigO_rpow hloc htop (by simpa) hbot hb
-    rw [MellinConvergent, hi, integrableOn_indicator_iff measurableSet_Ioi.nullMeasurableSet] at this
-    simpa using this
-  · have heq : remainder = fun z ↦ mellin f (-z) := by
-      funext z
-      rw [mellin, hi, setIntegral_indicator measurableSet_Ioi]
-      simp [remainder]
-    rw [heq]
-    exact (mellin_differentiableAt_of_isBigO_rpow hloc htop
-      (by simpa) hbot hb).comp s differentiableAt_id.neg
+  have hm (z : ℂ) : Measurable (integrand z) := by unfold integrand; fun_prop
+  have hi : IntegrableOn (integrand s) (Ioi 1) :=
+    (integrableOn_Ioi_rpow_of_lt (by linarith : -s.re - 1 < -1) zero_lt_one).mono'
+      (hm _).aestronglyMeasurable (ae_restrict_of_forall_mem measurableSet_Ioi
+        fun _ ht => integrand_bound _ ht)
+  refine ⟨hi, ?_⟩
+  let a := s.re / 3
+  have ha : 0 < a := by unfold a; positivity
+  let D (z : ℂ) (t : ℝ) := integrand z t * (-(Real.log t : ℂ))
+  let U := {z : ℂ | 2 * a < z.re}
+  have hu : U ∈ 𝓝 s :=
+    (isOpen_lt continuous_const continuous_re).mem_nhds (by change 2*a < s.re; unfold a; linarith)
+  have hd : ∀ᵐ t : ℝ ∂volume.restrict (Ioi 1), ∀ z ∈ U,
+      HasDerivAt (fun w => integrand w t) (D z t) z := by
+    refine ae_restrict_of_forall_mem measurableSet_Ioi fun t ht z _ => ?_
+    have hp : 0 < t := zero_lt_one.trans ht
+    have h := ((((hasDerivAt_id' z).neg.sub_const 1).const_cpow
+      (Or.inl (ofReal_ne_zero.mpr hp.ne'))).mul_const ((t:ℂ) - ⌊t⌋₊))
+    convert h using 1
+    · rfl
+    simp only [D, integrand, ofReal_log hp.le, Pi.neg_apply]
+    ring
+  have hb : ∀ᵐ t : ℝ ∂volume.restrict (Ioi 1), ∀ z ∈ U,
+      ‖D z t‖ ≤ t ^ (-a - 1) / a := by
+    refine ae_restrict_of_forall_mem measurableSet_Ioi fun t ht z hz => ?_
+    have hp : 0 < t := zero_lt_one.trans ht
+    have ht1 : 1 ≤ t := le_of_lt ht
+    change 2*a < z.re at hz
+    unfold D
+    rw [norm_mul, norm_neg, norm_real,
+      Real.norm_of_nonneg (Real.log_nonneg ht1)]
+    refine (mul_le_mul (integrand_bound z ht) (Real.log_le_rpow_div hp.le ha)
+      (Real.log_nonneg ht1) (by positivity)).trans ?_
+    rw [← mul_div_assoc, ← Real.rpow_add hp]
+    exact div_le_div_of_nonneg_right (Real.rpow_le_rpow_of_exponent_le ht1 (by linarith)) ha.le
+  exact (hasDerivAt_integral_of_dominated_loc_of_deriv_le hu
+    (Eventually.of_forall fun z => (hm z).aestronglyMeasurable) hi
+    (show AEStronglyMeasurable (D s) _ from
+      ((hm s).mul (by fun_prop)).aestronglyMeasurable)
+    hb ((integrableOn_Ioi_rpow_of_lt (by linarith : -a - 1 < -1) zero_lt_one).div_const a)
+    hd).2.differentiableAt
 
 /-- The regularized zeta function. Only its values on Re(s) > 0 are used. -/
 def riemannZeta₁ (s : ℂ) : ℂ := s * (1 + (1 - s) * remainder s)
@@ -118,14 +134,8 @@ private lemma norm_remainder_le (h0 : 1/2 ≤ s.re) : ‖remainder s‖ ≤ 2 :=
   rw [← hb]
   refine norm_integral_le_of_norm_le (integrableOn_Ioi_rpow_of_lt hexp zero_lt_one) ?_
   filter_upwards [self_mem_ae_restrict measurableSet_Ioi] with t ht
-  have hp : 0 < t := zero_lt_one.trans ht
-  have hfrac : ‖(t : ℂ) - ↑⌊t⌋₊‖ ≤ 1 := by
-    rw [← ofReal_natCast, ← ofReal_sub, norm_real,
-      Real.norm_of_nonneg (sub_nonneg.mpr (Nat.floor_le hp.le))]
-    linarith [Nat.lt_floor_add_one t]
-  rw [integrand, norm_mul, norm_cpow_eq_rpow_re_of_pos hp]
-  refine (mul_le_of_le_one_right (by positivity) hfrac).trans ?_
-  exact Real.rpow_le_rpow_of_exponent_le ht.le (by rw [sub_re, neg_re, one_re]; linarith)
+  exact (integrand_bound _ ht).trans (Real.rpow_le_rpow_of_exponent_le
+    ht.le (by linarith))
 
 /-- A bound on the strip follows by integrating t^(-3/2). -/
 lemma norm_zeta_le_right (h0 : 1/2 ≤ s.re) (h1 : s.re ≤ 2) (ht : 2 ≤ |s.im|) :

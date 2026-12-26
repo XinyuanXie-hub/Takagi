@@ -5,8 +5,9 @@ import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 
 The tensor proof reads coefficients of translated weights at arbitrary degrees.
 An entry of degree n needs only the polynomial data up through degree n, since
-the changes of variables fix zero. We work with finite convolutions and use
-density of polynomials in the product topology for composition and inversion.
+the changes of variables fix zero. To check substitution and composition
+we replace each input by the finite polynomial of its terms of degree at
+most n.
 
 This is a coefficient model for the formal series used in the original proof.
 The multiplication and substitution laws are proved here from finite sums.
@@ -309,77 +310,6 @@ def coeToCoefficientTable.algHom (R : Type*) [CommRing R] :
 end MvPolynomial
 end
 
-/-! ## Product topology and density of polynomials -/
-
-noncomputable section
-open Filter Topology
-namespace CoefficientTable
-variable {σ τ α R S : Type*} [CommRing R] [CommRing S]
-
-namespace WithPiTopology
-variable [TopologicalSpace R]
-
-/-- Convergence means convergence of every coefficient. -/
-scoped instance : TopologicalSpace (CoefficientTable σ R) :=
-  TopologicalSpace.induced (fun f d => coeff d f) inferInstance
-
-lemma continuous_of_coeff [TopologicalSpace α] {f : α → CoefficientTable σ R}
-    (h : ∀ d, Continuous (fun a => coeff d (f a))) : Continuous f :=
-  continuous_induced_rng.mpr (continuous_pi h)
-
-lemma continuous_coeff (d : σ →₀ ℕ) : Continuous (coeff d (R := R)) :=
-  (continuous_apply d).comp (continuous_induced_dom (f := fun f : CoefficientTable σ R => fun d => coeff d f))
-
-scoped instance [T2Space R] : T2Space (CoefficientTable σ R) :=
-  (show Topology.IsEmbedding (fun f : CoefficientTable σ R => fun d => coeff d f) from
-    ⟨⟨rfl⟩,fun _ _ h => CoefficientTable.ext (congrFun h)⟩).t2Space
-
-scoped instance [IsTopologicalRing R] : IsTopologicalRing (CoefficientTable σ R) where
-  continuous_add := by
-    apply continuous_of_coeff
-    intro d
-    simp only [map_add]
-    exact ((continuous_coeff d).comp continuous_fst).add ((continuous_coeff d).comp continuous_snd)
-  continuous_neg := by
-    apply continuous_of_coeff
-    intro d
-    simp only [map_neg]
-    exact (continuous_coeff d).neg
-  continuous_mul := by
-    classical
-    apply continuous_of_coeff
-    intro d
-    simp only [coeff_mul]
-    exact continuous_finsetSum _ fun i _ =>
-      ((continuous_coeff i.1).comp continuous_fst).mul ((continuous_coeff i.2).comp continuous_snd)
-
-lemma hasSum_iff_hasSum_coeff {f : α → CoefficientTable σ R} {g : CoefficientTable σ R} :
-    HasSum f g ↔ ∀ d, HasSum (fun i => coeff d (f i)) (coeff d g) := by
-  change Tendsto _ _ _ ↔ _
-  rw [(show Topology.IsInducing (fun f : CoefficientTable σ R => fun d => coeff d f) from ⟨rfl⟩).tendsto_nhds_iff, tendsto_pi_nhds]
-  simp only [Function.comp_def, map_sum, HasSum]
-
-/-- A finite set of prescribed entries is interpolated by one polynomial.
-The net of these interpolants converges to the whole table. -/
-lemma denseRange_coe (σ R : Type*) [CommRing R] [TopologicalSpace R] :
-    DenseRange (fun p : MvPolynomial σ R => (p : CoefficientTable σ R)) := by
-  classical
-  intro x
-  let p (s : Finset (σ →₀ ℕ)) : MvPolynomial σ R := ∑ d ∈ s, MvPolynomial.monomial d (coeff d x)
-  have hp : Tendsto (fun s => (p s : CoefficientTable σ R)) atTop (𝓝 x) := by
-    rw [(show Topology.IsInducing (fun f : CoefficientTable σ R => fun d => coeff d f) from ⟨rfl⟩).tendsto_nhds_iff, tendsto_pi_nhds]
-    intro d
-    apply tendsto_const_nhds.congr'
-    filter_upwards [eventually_ge_atTop ({d} : Finset (σ →₀ ℕ))] with s hs
-    have hd : d ∈ s := Finset.singleton_subset_iff.mp hs
-    change coeff d x = (p s).coeff d
-    simp [p, MvPolynomial.coeff_monomial, hd]
-  exact mem_closure_of_tendsto hp (Eventually.of_forall fun s => ⟨p s,rfl⟩)
-
-end WithPiTopology
-end CoefficientTable
-end
-
 noncomputable section
 namespace CoefficientTable
 variable {σ R S : Type*} [CommRing R] [CommRing S]
@@ -433,7 +363,7 @@ end
 
 noncomputable section
 namespace CoefficientTable
-open Finsupp WithPiTopology
+open Finsupp
 variable {σ τ υ R : Type*} [CommRing R]
 
 /-- A change of variables fixing the origin. -/
@@ -504,7 +434,31 @@ lemma subst_C (f : σ → CoefficientTable τ R) (x : R) : subst f (C x) = C x :
   · intro d hd
     simp [coeff_C,hd]
 
+/-- Equality of all coefficients up to a given total degree. -/
+def Agree (n : ℕ) (p q : CoefficientTable σ R) : Prop :=
+  ∀ d : σ →₀ ℕ, d.degree ≤ n → coeff d p = coeff d q
+
+lemma Agree.mul {n : ℕ} {p q u v : CoefficientTable σ R}
+    (ha : Agree n p q) (hb : Agree n u v) : Agree n (p * u) (q * v) := by
+  classical
+  intro d hd
+  rw [coeff_mul, coeff_mul]
+  refine Finset.sum_congr rfl fun i hi => ?_
+  have h := congrArg Finsupp.degree (Finset.mem_antidiagonal.mp hi)
+  rw [map_add] at h
+  rw [ha i.1 (by omega), hb i.2 (by omega)]
+
 variable [Finite σ]
+
+/-- The finite polynomial obtained by discarding all terms above degree n. -/
+def truncate (n : ℕ) (p : CoefficientTable σ R) : MvPolynomial σ R :=
+  ∑ d ∈ (finite_of_degree_le n).toFinset, MvPolynomial.monomial d (coeff d p)
+
+lemma agree_truncate (n : ℕ) (p : CoefficientTable σ R) :
+    Agree n p (truncate n p) := by
+  classical
+  intro d hd
+  simp [truncate, MvPolynomial.coeff_monomial, hd]
 
 lemma coeff_subst_finite (h : HasSubst f) (p : CoefficientTable σ R) (e : τ →₀ ℕ) :
     coeff e (subst f p) = ∑ d ∈ (finite_of_degree_le e.degree).toFinset,
@@ -516,12 +470,14 @@ lemma coeff_subst_finite (h : HasSubst f) (p : CoefficientTable σ R) (e : τ �
   by_contra! he
   exact hd (by dsimp only; rw [entry_zero h d e he, mul_zero])
 
-theorem continuous_subst [TopologicalSpace R] [IsTopologicalRing R] (h : HasSubst f) :
-    Continuous (subst f) := by
-  apply continuous_of_coeff
-  intro e
-  simp_rw [coeff_subst_finite h]
-  exact continuous_finsetSum _ fun d _ => (continuous_coeff d).mul continuous_const
+/-- An origin-preserving change of variables cannot decrease the degree. -/
+lemma Agree.subst {n : ℕ} {p q : CoefficientTable σ R} (ha : Agree n p q)
+    (hf : HasSubst f) : Agree n (subst f p) (subst f q) := by
+  intro e he
+  rw [coeff_subst_finite hf, coeff_subst_finite hf]
+  refine Finset.sum_congr rfl fun d hd => ?_
+  rw [Set.Finite.mem_toFinset, Set.mem_setOf_eq] at hd
+  rw [ha d (hd.trans he)]
 
 lemma constantCoeff_subst (h : HasSubst f) (p : CoefficientTable σ R) :
     constantCoeff (subst f p) = constantCoeff p := by
@@ -539,18 +495,14 @@ lemma subst_add (h : HasSubst f) (p q : CoefficientTable σ R) :
   intro e
   simp only [map_add, coeff_subst_finite h, add_mul, Finset.sum_add_distrib]
 
-/-- Multiplication commutes with the matrix on polynomial inputs.
-The equality extends by continuity in the discrete product topology. -/
+/-- At any output degree, the polynomial multiplication law suffices. -/
 lemma subst_mul (h : HasSubst f) (p q : CoefficientTable σ R) :
     subst f (p * q) = subst f p * subst f q := by
-  letI : TopologicalSpace R := ⊥
-  letI : DiscreteTopology R := ⟨rfl⟩
-  have hc := continuous_subst h
-  refine (denseRange_coe σ R).induction_on₂
-    (p:=fun p q => subst f (p * q) = subst f p * subst f q)
-    (isClosed_eq (hc.comp continuous_mul) ((hc.comp continuous_fst).mul
-      (hc.comp continuous_snd))) ?_ p q
-  intro a b
+  refine CoefficientTable.ext fun d => ?_
+  have a := agree_truncate d.degree p
+  have b := agree_truncate d.degree q
+  refine (((a.mul b).subst h) d le_rfl).trans (Eq.trans ?_
+    (((a.subst h).mul (b.subst h)) d le_rfl).symm)
   rw [← MvPolynomial.coe_mul, subst_coe, map_mul, subst_coe, subst_coe]
 
 def substAlgHom (h : HasSubst f) : CoefficientTable σ R →ₐ[R] CoefficientTable τ R where
@@ -572,36 +524,35 @@ lemma subst_smul (h : HasSubst f) (r : R) (p : CoefficientTable σ R) :
 lemma subst_pow (h : HasSubst f) (p : CoefficientTable σ R) (n : ℕ) :
     subst f (p ^ n) = subst f p ^ n := map_pow (substAlgHom h) p n
 
-/-- Two continuous substitutions agreeing on the generating variables agree
-on polynomial approximations and consequently on every table. -/
+/-- Maps preserving agreement through each total degree are determined by
+their values on variables, since this holds for polynomial inputs. -/
 lemma eq_on_variables (u v : CoefficientTable σ R →ₐ[R] CoefficientTable τ R)
-    [TopologicalSpace R] [DiscreteTopology R]
-    (hu : Continuous u) (hv : Continuous v) (h : ∀ i, u (X i) = v (X i)) : ⇑u = ⇑v := by
-  refine (denseRange_coe σ R).equalizer hu hv ?_
+    (hu : ∀ ⦃n p q⦄, Agree n p q → Agree n (u p) (u q))
+    (hv : ∀ ⦃n p q⦄, Agree n p q → Agree n (v p) (v q))
+    (h : ∀ i, u (X i) = v (X i)) : ⇑u = ⇑v := by
+  have poly (p : MvPolynomial σ R) : u (p : CoefficientTable σ R) = v p := by
+    induction p using MvPolynomial.induction_on with
+    | C a => rw [MvPolynomial.coe_C]; exact (u.commutes a).trans (v.commutes a).symm
+    | add a b ha hb => rw [MvPolynomial.coe_add, map_add, map_add, ha, hb]
+    | mul_X a i ha => rw [MvPolynomial.coe_mul, MvPolynomial.coe_X, map_mul, map_mul, ha, h]
   funext p
-  change u (p : CoefficientTable σ R) = v (p : CoefficientTable σ R)
-  induction p using MvPolynomial.induction_on with
-  | C a => rw [MvPolynomial.coe_C]; exact (u.commutes a).trans (v.commutes a).symm
-  | add a b ha hb => rw [MvPolynomial.coe_add, map_add, map_add, ha, hb]
-  | mul_X a i ha => rw [MvPolynomial.coe_mul, MvPolynomial.coe_X, map_mul, map_mul, ha, h]
+  refine CoefficientTable.ext fun d => ?_
+  have a := agree_truncate d.degree p
+  exact (hu a d le_rfl).trans ((congrArg (coeff d) (poly _)).trans (hv a d le_rfl).symm)
 
 lemma subst_self : subst (X : σ → CoefficientTable σ R) = id := by
-  letI : TopologicalSpace R := ⊥
-  letI : DiscreteTopology R := ⟨rfl⟩
   have h : HasSubst (X : σ → CoefficientTable σ R) := fun _ => constantCoeff_X _
-  exact eq_on_variables (substAlgHom h) (AlgHom.id _ _) (continuous_subst h)
-    continuous_id (subst_X h)
+  exact eq_on_variables (substAlgHom h) (AlgHom.id _ _)
+    (fun _ _ _ a => a.subst h) (fun _ _ _ a => a) (subst_X h)
 
 theorem subst_comp_subst_apply [Finite τ] (hf : HasSubst f) (hg : HasSubst g)
     (p : CoefficientTable σ R) :
     subst g (subst f p) = subst (fun i => subst g (f i)) p := by
-  letI : TopologicalSpace R := ⊥
-  letI : DiscreteTopology R := ⟨rfl⟩
   have hh : HasSubst (fun i => subst g (f i)) := fun i =>
     (constantCoeff_subst hg _).trans (hf i)
   refine congrFun (eq_on_variables ((substAlgHom hg).comp (substAlgHom hf))
-    (substAlgHom hh) ((continuous_subst hg).comp (continuous_subst hf))
-    (continuous_subst hh) ?_) p
+    (substAlgHom hh) (fun _ _ _ a => (a.subst hf).subst hg)
+    (fun _ _ _ a => a.subst hh) ?_) p
   intro i
   rw [AlgHom.comp_apply, substAlgHom_X hf, substAlgHom_X hh]
   rfl

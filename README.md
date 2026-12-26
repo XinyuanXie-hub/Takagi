@@ -53,44 +53,106 @@ the smaller bound for every positive ε.
 
 ## Full argument
 
-[Solution.lean](Solution.lean) proves the estimate directly for ε ≥ 1/2
-with `farey_of_half_le`. For 0 < ε < 1/2 the proof uses three steps.
+[Solution.lean](Solution.lean) proves the estimate directly for ε ≥ 1/2.
+For 0 < ε < 1/2 the key task is cancellation among the jumps
+$\mu(n)=X(n)-X(n-1)$. They have absolute value at most one and their
+sum over the divisors of $n$ vanishes for $n>1$.
 
-1. [RightZeta](Takagi/RightZeta.lean) constructs the regularized zeta
-   function by integrating the fractional part of a real variable. It proves
-   the series identity on $\operatorname{Re}(s)>1$ by integrating over
-   successive unit intervals. This replaces the harmonic sum asymptotics
-   and the imported theory of zeta functions.
-2. [Contour](Takagi/Contour.lean) uses the jumps of X directly as the
-   coefficients of the reciprocal series. With the Mellin and Fourier
-   estimates in [Integrals](Takagi/Integrals.lean), it proves
-   `Takagi.triangular_bound_of_zero_free`. Its hypothesis `ZeroFreeRight`
-   says that the regularized function has no zeros for
-   $\operatorname{Re}(s)>1/2$. This has the strength of the Riemann hypothesis.
-3. `ResidueGrowth.Grid.via_weighted_bound` in [Solution.lean](Solution.lean)
-   supplies this hypothesis. The final theorem applies the contour estimate
-   and transfers the bound for X to the Farey discrepancy.
+### An explicit cutoff
 
-**Where arithmetic remains.** The third step still uses the tensor argument
-and a bound for weighted prime sums. A finite sieve gives the Euler product.
-For the Fourier test, integration by parts bounds the squared transform
-of a smooth bump by $C/(1+t^2)$, which gives an integrable kernel directly.
-Integer factorization measures the sizes of rational coordinates at a prime
-(`FactorSize`). The lemma `FactorSize.factorial_step` counts multiples of
-$p$ in $n!$ by induction. Removing one $p$ from each multiple leaves the
-same problem for $\lfloor n/p\rfloor!$. Binomial estimates give a prime
-in a suitable interval and control a logarithmic sum over primes. [Coefficients](Takagi/Coefficients.lean)
-derives the formal series operations used by the tensor argument from
-finite polynomial calculations and continuity. It uses only the challenge
-import. These changes remove library dependencies while retaining arithmetic
-and algebra in the proof.
+Replace $X(N)$, for $N\ge1$, by the weighted sum
+
+$$
+S(N)=\sum_{n=1}^N \mu(n)\bigl(1-(n/N)^N\bigr).
+$$
+
+For $1\le k<N$, Bernoulli's inequality gives $(k+1)^N\ge2k^N$.
+Reading the powers backwards from $N^N$ bounds $|X(N)-S(N)|$ by
+$1+1/2+1/4+\cdots=2$. [Ramp](Takagi/Ramp.lean) proves this directly
+with the challenge import. This error fits every positive ε.
+
+[RightZeta](Takagi/RightZeta.lean) defines the regularized zeta function
+using the fractional part of a real variable. It differentiates directly
+under the integral and identifies the Dirichlet series by integrating over
+successive unit intervals. The divisor sum identity makes the series of
+jumps its reciprocal after the pole is restored.
+
+[Kernel](Takagi/Kernel.lean) evaluates the vertical integral for
+$N/(s(s+N))$ by subtraction at $x=1$, reflection and a real integral.
+[Vertical](Takagi/Vertical.lean) bounds the reciprocal on a strip.
+[Shift](Takagi/Shift.lean) moves the line of integration, and
+[Contour](Takagi/Contour.lean) sums the result and applies the error bound.
+This is still a complex contour argument of Mellin type. The proof no
+longer needs a smooth bump, Fourier inversion or a general inversion theorem.
+
+The strip estimate only needs a small multiple of $\log t$ in the
+exponent. For the analytic logarithm $J$, suppose $|J|$ is bounded
+by $a$ and $b$ on disks of radii $d$ and $D$ respectively. For
+$d\le r<D$, apply maximum modulus to $J(z)/z^k$ on the closed annulus.
+On the disk of radius $r$ this gives
+
+$$
+|J(z)|\le a(r/d)^k + b(r/D)^k.
+$$
+
+Here $a$ is constant and $b$ grows at most like $\log t$. Choose the
+integer $k$ once so that $(r/D)^k$ is sufficiently small. This avoids
+three-lines interpolation. The disk bounds follow by applying maximum
+modulus to a divided difference of $J/(2M-J)$ when $\Re J\le M$ and
+$J(0)=0$.
+
+### Where the main difficulty remains
+
+`Takagi.triangular_bound_of_zero_free` assumes that the regularized
+function has no zeros for $\operatorname{Re}(s)>1/2$. This has the strength
+of the Riemann hypothesis. The full proof discharges the assumption with
+`ResidueGrowth.Grid.via_weighted_bound` in [Solution.lean](Solution.lean).
+It still uses weighted prime sums, tensor constructions and certificates,
+prime valuations and congruences. Several steps have direct replacements.
+
+* A finite sieve leaves a sum over integers with no excluded prime factor.
+  It tends uniformly to one on each closed half-plane to the right of one.
+  Differentiating the finite product and passing to the limit gives the
+  weighted prime series. To pass to derivatives, the divided differences
+  are uniformly Cauchy on a small circle and hence on the whole disk by
+  maximum modulus. Their values at the center are the derivatives.
+  For nonvanishing on the boundary, the local
+  product has the form $X^2Y$ with $X,Y$ nonnegative and $2X+Y\le3$.
+  The inequality $X^2Y\le1$ then follows by expanding $(X-1)^2(2X+1)$.
+* To bound a coefficient of an analytic function, integrate polynomial
+  partial sums divided by $z^{k+1}$ on a small circle. Only the term of
+  degree $k$ contributes. Moving the integral to the larger circle gives
+  the bound $M/R^k$ directly.
+* [Newman](Takagi/Newman.lean) compares two finite Laplace integrals on
+  rectangles. The difference cancels a pole and gives a short-interval
+  estimate for prime weights. The analyticity needed across the imaginary
+  axis follows from the residue hypothesis in `box_data`.
+* [MeshGeometry](Takagi/MeshGeometry.lean) and [Mesh](Takagi/Mesh.lean)
+  replace finite character averaging by a volume bound for a unit cube,
+  orthogonal projections and rounding. The bound depends on the dimension
+  of the space of tests. It no longer needs a count of the coefficient grid.
+* At a finite set of nodes, products of linear factors give polynomials
+  that are one at their chosen node and zero at all others. The resulting
+  evaluation map is onto, hence injective by equality of dimensions.
+  This gives interpolation without polynomial division.
+* The auxiliary prime estimate uses elementary divisibility and binomial
+  coefficients. If every prime through $2z^7$ were at most $y=z^5$, each
+  positive integer up to $2z^7$ would be a product of three numbers at
+  most $y$ for $z\ge4$. Then $(y!)^3$ would be a common multiple,
+  contradicting a lower bound from the middle binomial coefficient.
+  The three smaller cases are checked directly.
+* [Coefficients](Takagi/Coefficients.lean) proves substitution and
+  composition by truncating to the degree of the requested coefficient.
+  Row translations in Solution.lean also use finite sums. The tables
+  still encode formal series, but these proofs use no topology on the
+  coefficient ring and require no convergence theorem.
 
 ## Verification and import audit
 
 With the pinned Lean toolchain and Mathlib cache, run
 
 ```sh
-lake build Takagi.Approximation Takagi.Coefficients Takagi.Contour
+lake build Takagi.Approximation Takagi.Coefficients Takagi.Contour Takagi.Newman Takagi.Mesh
 lake build Solution
 lake env python3 scripts/check-imports.py
 ```
@@ -110,13 +172,15 @@ The audit exits unsuccessfully if such an import is added to the solution.
 | --- | ---: |
 | Challenge | 2,424 |
 | Original solution | 3,131 |
-| Revised solution | 2,706 |
-| Additional modules relative to the challenge | 282 |
-| Of those, outside the three directories | 50 |
+| Previous revision (8318d5d) | 2,706 |
+| Current solution | 2,640 |
+| Additional modules relative to the challenge | 216 |
+| Of those, outside the three directories | 32 |
 | Of those, in NumberTheory | 0 |
 
 Both files already load `Mathlib.NumberTheory.Divisors` and
 `Mathlib.NumberTheory.Padics.PadicVal.Defs` through the challenge import.
-The 50 additional transitive modules include two in RingTheory.
-`LinearAlgebra.Lagrange` reaches `EuclideanDomain` through polynomial
-division and `Polynomial.Pochhammer` through the Vandermonde determinant.
+The 32 additional transitive modules include one in RingTheory.
+Several analysis imports reach `Polynomial.Pochhammer` through
+`Mathlib.Analysis.SpecialFunctions.Pow.Deriv`. No modules under `Mathlib.Analysis.Fourier`
+or `Mathlib.Analysis.MellinTransform` are added. The proof uses complex integrals as described above.

@@ -38,7 +38,7 @@ Third-party Lean source
     by Anne Baanen and Peter Nelson in Mathlib.LinearAlgebra.Vandermonde
     under Apache 2.0. The proof strips rows with a unit coordinate.
     RH/Bounds/PrimePowers/Readout/Interpolate.lean now proves interpolation
-    uniqueness by factoring out one root at a time.
+    uniqueness by finite products and a linear dimension argument.
     The entry point now uses real weights and the sparse prime condition.
     RationalModel, Untwisted, and ZetaLine also use adapted Mathlib material released
     under Apache 2.0. The files retain attribution.
@@ -60,9 +60,6 @@ Third-party Lean source
 Lean, Mathlib and Mathlib's external dependencies are fetched separately.
 
 Additional changes for this distribution
-  LeanClassics/LogFourier.lean adapts the argument in Mathlib's
-  Analysis/MellinInversion.lean by Lawrence Wu (2024, Apache 2.0).
-  It uses Fourier inversion in logarithmic coordinates for complex values.
   The reciprocal series argument in Takagi/Contour.lean adapts Michael
   Stoll's work (2024) in Mathlib/NumberTheory/LSeries/Convolution.lean,
   under Apache 2.0.
@@ -75,21 +72,34 @@ Additional changes for the reduction and the import revisions
   Takagi/Bounds.lean and Takagi/Approximation.lean add the finite matrix
   criterion, the jump and linear bounds and the approximation criterion.
   Takagi/Contour.lean uses jumps of the real sequence directly.
-  Takagi/Integrals.lean adapts the smoothing and integration arguments,
-  using a finite-dimensional smooth bump. Takagi/RightZeta.lean adapts
+  Takagi/Integrals.lean retains the disk and rectangle arguments.
+  Takagi/Vertical.lean and Takagi/Shift.lean adapt the LeanClassics
+  estimates and contour shift. Maximum modulus on an annulus with a
+  fixed integer power replaces the three-lines argument. Disk estimates
+  and the derivative limit use divided differences.
+  Takagi/Ramp.lean and Takagi/Kernel.lean
+  use an explicit power cutoff with an elementary error bound.
+  Takagi/RightZeta.lean adapts
   RH/Analysis/Windows/RiemannReal.lean to define zeta by a fractional-part
   integral. The proof uses finite staircase integration, removes the pole
   and stops at the zero-free right half-plane.
-  A finite sieve proves the Euler product. Differentiation of the series
-  for its logarithm gives the weighted prime power series.
-  A direct integration by parts proves integrability of the Fourier
-  test kernel. Finite decompositions of degrees replace the order
+  The finite Euler sieve and the nonvanishing argument in Solution.lean
+  adapt the Euler product and zeta-line material attributed to Michael
+  Stoll, David Loeffler and Terence Tao. The revised proof differentiates
+  finite products and bounds a local factor by completing a square.
+  Circle integration of finite polynomial sums and deformation through an
+  annulus replace the iterated-derivative argument for coefficients.
+  Takagi/Newman.lean uses a rectangle argument for the prime windows.
+  Takagi/MeshGeometry.lean and Takagi/Mesh.lean replace the character
+  argument in RH/Tensor/Duality by projection and rounding.
+  A common multiple estimate gives the auxiliary prime interval.
+  Finite decompositions of degrees replace the order
   and finiteness arguments for formal series. Induction on factorials
   supplies the estimates for the multiplicity of a prime.
   Integer factorization, a wider prime interval, a binomial estimate
   for the logarithmic sum and direct unit tests replace library imports.
   Takagi/Coefficients.lean implements coefficient tables with polynomial
-  truncations, finite convolutions and continuous linear substitutions.
+  truncations, finite convolutions and degree-bounded substitutions.
   The finite row substitution proof uses the API of Mathlib's
   RingTheory/MvPowerSeries/Rename.lean by Riccardo Brasca and Bingyu Xia
   (2026, Apache 2.0). The right block of coefficients is read directly.
