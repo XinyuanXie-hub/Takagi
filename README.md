@@ -6,7 +6,7 @@ The **Takagi function** is defined by
 \tau(x)=\sum_{j=0}^{\infty}2^{-j}\,\mathrm{dist}(2^j x,\mathbb Z).
 ```
 
-On the Hamming cube $Q_n=\{0,1\}^n$, the first $m$ vertices in lexicographic order minimize the number of edges leaving a set of size $m$, giving the [edge-isoperimetric profile](https://arxiv.org/pdf/1202.2566#page=4)
+On the Hamming cube $Q_n=\lbrace 0,1\rbrace^n$, the first $m$ vertices in lexicographic order minimize the number of edges leaving a set of size $m$, giving the [edge-isoperimetric profile](https://arxiv.org/pdf/1202.2566#page=4)
 
 ```math
 \min_{\substack{A\subseteq Q_n\\ |A|=m}}\frac{|\partial_e A|}{2^n}
