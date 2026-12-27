@@ -1,151 +1,155 @@
-# Takagi discrepancy on Farey fractions
+# From the Hamming cube to the Riemann hypothesis
 
-## Real-variable reduction using the challenge import
+Choose 512 of the 1,024 vertices of the ten-dimensional cube. How few edges can connect your set to its complement?
 
-To check the real-variable argument independently, run
+The answer is **512**. With one more vertex, the minimum jumps to **520**. Divide both counts, vertices and boundary edges, by 1,024. As the set grows, the resulting points trace the **Takagi function**. The Riemann hypothesis enters when we ask how accurately rational points sample this graph.
 
-```sh
-lake build Takagi.Approximation
-```
+![The 1,024 vertices of the ten-dimensional cube fill in lexicographic order, grouped by Hamming weight. A moving point traces the minimum edge boundary divided by 1,024 against the fraction selected.](takagi-cube.gif)
 
-This builds three files. Their only external import is
-`Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic`, the same one used in
-[Challenge.lean](Challenge.lean). They define the same τ and F independently,
-so the placeholder proof in the challenge cannot enter the argument.
+*Each dot on the left is a vertex. Teal dots belong to the set. On the right, the horizontal coordinate is the fraction selected. The height is the number of boundary edges divided by 1,024.*
 
-* [Transfer](Takagi/Transfer.lean) evaluates the mean of τ and the error on
-  each grid. For a denominator $2^a m$ with $m$ odd, the centered grid sum is
-  $-1/(2m)$. Subtracting the discrepancy at half the scale cancels all the
-  even denominators. This gives two pointwise estimates for $s ≥ 1/2$.
-  A bound $C n^s$ for $|X(n)|$ gives $4 C n^s$ for the discrepancy, and
-  $C n^s$ for the absolute discrepancy gives $20 C n^s$ for $|X(n)|$.
-* [Bounds](Takagi/Bounds.lean) proves the finite matrix criterion
-  `farey_iff_dual` and $|X(n)-X(n-1)| ≤ 1$. The proof groups terms by
-  least common multiple. Summing this bound proves the challenge for
-  **ε ≥ 1/2** in `farey_of_half_le`.
-* [Approximation](Takagi/Approximation.lean) gives another exact criterion,
-  `farey_iff_approximation`, which permits approximate solutions at each N.
-  It is independent of the long proof.
+## Which vertices should we choose?
 
-The sequence is defined by $X(0)=0$ and the triangular equations
+Two vertices of $Q_n=\{0,1\}^n$ are neighbors if they differ in one coordinate. The **edge boundary** $\partial_e A$ consists of the edges with exactly one endpoint in $A$.
+
+Read each binary string as an integer, with the leftmost bit most significant. The first $m$ strings in lexicographic order form the set $L_m$ of integers from $0$ to $m-1$. The [sharp edge-isoperimetric inequality][harper] says that whenever $|A|=m$,
 
 $$
-\sum_{d=1}^n X(\lfloor n/d\rfloor) = 1 \qquad (n\ge1).
+|\partial_e A|\ge |\partial_e L_m|.
 $$
 
-### Remaining estimate for 0 < ε < 1/2
+In dimension ten, the first 512 strings all start with $0$. Each has exactly one edge leaving the set, obtained by flipping the first bit. The next string is `1000000000`. It has one neighbor inside and nine outside. Adding it removes one boundary edge and creates nine, giving $512-1+9=520$.
 
-One possible route uses only finite real weights. For every N, choose
-$w_1,\dots,w_N$, and put $S_w(t)=\sum_{d=1}^t w_d\lfloor t/d\rfloor$.
-It suffices to prove, with a constant independent of N,
+Within each layer of the picture, the strings run in lexicographic order from left to right, filling each short column from top to bottom. If the next string has Hamming weight $k$ (the number of ones), its $k$ neighbors obtained by changing a $1$ to a $0$ come earlier. Its other $n-k$ neighbors come later. Thus
 
 $$
-\left|\sum_{d=1}^N w_d\right|
-+ \sum_{k=1}^N \left|1-S_w(\lfloor N/k\rfloor)\right|
-\le C_\varepsilon N^{1/2+\varepsilon}.
+|\partial_e L_{m+1}|-|\partial_e L_m|=n-2k.
 $$
 
-The left side bounds $|X(N)|$. Its minimum is exactly $|X(N)|$ because
-$w_d=X(d)-X(d-1)$ interpolates 1 at every positive integer. That choice
-still requires cancellation in the sum of the weights. The zero vector
-gives the elementary bound N. The three files above do not establish
-the smaller bound for every positive ε.
+This explains why the graph goes both up and down as the set grows.
 
-## Full argument
+## How the Takagi function appears
 
-[Solution.lean](Solution.lean) proves the estimate directly for ε ≥ 1/2.
-For 0 < ε < 1/2 the key task is cancellation among the jumps
-$\mu(n)=X(n)-X(n-1)$. They have absolute value at most one and their
-sum over the divisors of $n$ vanishes for $n>1$.
+Write $x=m/2^n$. How many boundary edges flip the **first bit**?
 
-### An explicit cutoff
-
-Replace $X(N)$, for $N\ge1$, by the weighted sum
+Until the set fills the first half of the cube, every selected vertex contributes one such edge. After that, every unselected vertex contributes one. Dividing by $2^n$ gives the triangular wave
 
 $$
-S(N)=\sum_{n=1}^N \mu(n)\bigl(1-(n/N)^N\bigr).
+\phi(x)=\min(x,1-x) \qquad (0\le x\le 1).
 $$
 
-For $1\le k<N$, Bernoulli's inequality gives $(k+1)^N\ge2k^N$.
-Reading the powers backwards from $N^N$ bounds $|X(N)-S(N)|$ by
-$1+1/2+1/4+\cdots=2$. [Ramp](Takagi/Ramp.lean) proves this directly
-with the challenge import. This error fits every positive ε.
+Extend it periodically by setting $\phi(x)=\operatorname{dist}(x,\mathbb Z)$. For the second bit, only a partially filled half can contribute. Repeating the count in each half gives $\phi(2x)/2$. For the third bit we repeat it in each quarter, giving $\phi(4x)/4$.
 
-[RightZeta](Takagi/RightZeta.lean) defines the regularized zeta function
-using the fractional part of a real variable. It differentiates directly
-under the integral and identifies the Dirichlet series by integrating over
-successive unit intervals. The divisor sum identity makes the series of
-jumps its reciprocal after the pole is restored.
-
-[Kernel](Takagi/Kernel.lean) evaluates the vertical integral for
-$N/(s(s+N))$ by subtraction at $x=1$, reflection and a real integral.
-[Vertical](Takagi/Vertical.lean) bounds the reciprocal on a strip.
-[Shift](Takagi/Shift.lean) moves the line of integration, and
-[Contour](Takagi/Contour.lean) sums the result and applies the error bound.
-This is still a complex contour argument of Mellin type. The proof no
-longer needs a smooth bump, Fourier inversion or a general inversion theorem.
-
-The strip estimate only needs a small multiple of $\log t$ in the
-exponent. For the analytic logarithm $J$, suppose $|J|$ is bounded
-by $a$ and $b$ on disks of radii $d$ and $D$ respectively. For
-$d\le r<D$, apply maximum modulus to $J(z)/z^k$ on the closed annulus.
-On the disk of radius $r$ this gives
+Adding the contributions of all coordinates gives the [exact profile][lev]
 
 $$
-|J(z)|\le a(r/d)^k + b(r/D)^k.
+\frac{|\partial_e L_m|}{2^n}
+=\sum_{j=0}^{n-1}2^{-j}\phi(2^jx)
+=T(x),
+\qquad
+T(x)=\sum_{j=0}^{\infty}2^{-j}\phi(2^jx).
 $$
 
-Here $a$ is constant and $b$ grows at most like $\log t$. Choose the
-integer $k$ once so that $(r/D)^k$ is sufficiently small. This avoids
-three-lines interpolation. The disk bounds follow by applying maximum
-modulus to a divided difference of $J/(2M-J)$ when $\Re J\le M$ and
-$J(0)=0$.
+Why can we extend the sum to infinity? At $x=m/2^n$, every term with $j\ge n$ vanishes. The series converges uniformly since each term is at most $2^{-j-1}$. Since dyadic points are dense, **the Takagi function is the unique continuous extension of the edge-isoperimetric profiles of all finite cubes**.
 
-### Where the main difficulty remains
+At the first pause in the animation, $x=3/8$. Only the first three coordinates contribute, so
 
-`Takagi.triangular_bound_of_zero_free` assumes that the regularized
-function has no zeros for $\operatorname{Re}(s)>1/2$. This has the strength
-of the Riemann hypothesis. The full proof discharges the assumption with
-`ResidueGrowth.Grid.via_weighted_bound` in [Solution.lean](Solution.lean).
-It still uses weighted prime sums, tensor constructions and certificates,
-prime valuations and congruences. Several steps have direct replacements.
+$$
+T(3/8)=\frac38+\frac18+\frac18=\frac58.
+$$
 
-* A finite sieve leaves a sum over integers with no excluded prime factor.
-  It tends uniformly to one on each closed half-plane to the right of one.
-  Differentiating the finite product and passing to the limit gives the
-  weighted prime series. To pass to derivatives, the divided differences
-  are uniformly Cauchy on a small circle and hence on the whole disk by
-  maximum modulus. Their values at the center are the derivatives.
-  For nonvanishing on the boundary, the local
-  product has the form $X^2Y$ with $X,Y$ nonnegative and $2X+Y\le3$.
-  The inequality $X^2Y\le1$ then follows by expanding $(X-1)^2(2X+1)$.
-* To bound a coefficient of an analytic function, integrate polynomial
-  partial sums divided by $z^{k+1}$ on a small circle. Only the term of
-  degree $k$ contributes. Moving the integral to the larger circle gives
-  the bound $M/R^k$ directly.
-* [Newman](Takagi/Newman.lean) compares two finite Laplace integrals on
-  rectangles. The difference cancels a pole and gives a short-interval
-  estimate for prime weights. The analyticity needed across the imaginary
-  axis follows from the residue hypothesis in `box_data`.
-* [MeshGeometry](Takagi/MeshGeometry.lean) and [Mesh](Takagi/Mesh.lean)
-  replace finite character averaging by a volume bound for a unit cube,
-  orthogonal projections and rounding. The bound depends on the dimension
-  of the space of tests. It no longer needs a count of the coefficient grid.
-* At a finite set of nodes, products of linear factors give polynomials
-  that are one at their chosen node and zero at all others. The resulting
-  evaluation map is onto, hence injective by equality of dimensions.
-  This gives interpolation without polynomial division.
-* The auxiliary prime estimate uses elementary divisibility and binomial
-  coefficients. If every prime through $2z^7$ were at most $y=z^5$, each
-  positive integer up to $2z^7$ would be a product of three numbers at
-  most $y$ for $z\ge4$. Then $(y!)^3$ would be a common multiple,
-  contradicting a lower bound from the middle binomial coefficient.
-  The three smaller cases are checked directly.
-* [Coefficients](Takagi/Coefficients.lean) proves substitution and
-  composition by truncating to the degree of the requested coefficient.
-  Row translations in Solution.lean also use finite sums. The tables
-  still encode formal series, but these proofs use no topology on the
-  coefficient ring and require no convergence theorem.
+That is why 384 selected vertices give exactly 640 boundary edges.
+
+The cube also explains why $T$ is **nowhere differentiable**. On each dyadic interval of length $2^{-n}$, the slope between the endpoints is exactly the boundary increment $n-2k$ computed above. Passing to either half appends one binary digit, so the slope changes by $+1$ or $-1$. If a finite derivative existed, the slopes on nested intervals shrinking to that point would have to converge.
+
+## Two ways to sample the same curve
+
+The triangle under $\phi$ has area $1/4$. Summing the areas of the smaller waves gives
+
+$$
+\int_0^1 T(x)\,dx=\frac14\sum_{j=0}^{\infty}2^{-j}=\frac12.
+$$
+
+**Dyadic sampling.** On the grid of mesh $2^{-n}$, each of the first $n$ waves has exactly its continuous average. The remaining waves vanish at every grid point. Hence
+
+$$
+\frac1{2^n}\sum_{m=0}^{2^n-1}T\left(\frac{m}{2^n}\right)
+=\frac12-\frac1{2^{n+1}}.
+$$
+
+**Farey sampling.** Let $\mathcal F_N$ consist of the reduced fractions in $[0,1)$ with denominator at most $N$. For example,
+
+$$
+\mathcal F_4=\left\{0,\frac14,\frac13,\frac12,\frac23,\frac34\right\}.
+$$
+
+Compared with the grid of fourths, we have gained $1/3$ and $2/3$, while $1/2$ and $2/4$ count as one point. How fast does the average of $T$ over $\mathcal F_N$ approach $1/2$?
+
+**Theorem ([Kanemitsu and Yoshimoto][ky]).** The Riemann hypothesis holds if and only if, for every $\varepsilon>0$,
+
+$$
+\left|\frac1{|\mathcal F_N|}\sum_{x\in\mathcal F_N}T(x)-\frac12\right|
+=O_\varepsilon\left(N^{-3/2+\varepsilon}\right).
+$$
+
+Since $|\mathcal F_N|\sim 3N^2/\pi^2$, multiplying by the number of points gives the estimate in [Lagarias, Theorem 10.1][lagarias]. In terms of the unnormalized discrepancy $D(N)$, it reads
+
+$$
+D(N):=\sum_{x\in\mathcal F_N}\left(T(x)-\frac12\right)
+=O_\varepsilon\left(N^{1/2+\varepsilon}\right).
+$$
+
+**Our goal.** Since this equivalent formulation of the Riemann hypothesis can be stated without any algebraic input, our goal is to find a purely analytic proof of the estimate. The current formalization still uses algebraic arguments to establish the zero-free condition.
+
+## What we formalized in Lean
+
+The main theorem [`Takagi.theorem_10_1`][solution] proves this last estimate for every $\varepsilon>0$. The cube gives a geometric interpretation. The [formal statement][challenge] starts with the series for $T$ and a finite union of rational grids. The equivalence with RH is the classical theorem cited above. Lagarias credits Kanemitsu and Yoshimoto for its announcement and Balasubramanian, Kanemitsu, and Yoshimoto for the detailed proof.
+
+**Where does the arithmetic enter?** On a single grid, write the denominator as $q=2^a r$ with $r$ odd. The project proves the exact identity
+
+$$
+G(q):=\sum_{p=0}^{q-1}\left(T\left(\frac pq\right)-\frac12\right)
+=-\frac1{2r}.
+$$
+
+The difficulty is counting each rational point once. A reduced fraction with denominator $b$ occurs on the grids with denominators $b,2b,3b,\ldots$. Counting those repetitions gives
+
+$$
+\sum_{q=1}^N G(q)=\sum_{d=1}^N D(\lfloor N/d\rfloor).
+$$
+
+To invert this identity, define $X(0)=0$ and determine $X(N)$ successively from
+
+$$
+\sum_{d=1}^N X(\lfloor N/d\rfloor)=1
+\qquad(N\ge 1).
+$$
+
+This $X$ is the Mertens function. To see why, subtract the equations at $N$ and $N-1$. Only divisors $d$ of $N$ contribute a jump. Thus the jumps $X(d)-X(d-1)$ sum to zero over the divisors of each $N>1$. The first jump is $1$, so the jumps are precisely the values of the Möbius function.
+
+The project proves the inversion formula
+
+$$
+D(N)=\sum_{q=1}^N G(q)X(\lfloor N/q\rfloor)
+$$
+
+and shows that the two bounds are equivalent for each fixed exponent $s\ge 1/2$,
+
+$$
+D(N)=O(N^s)\quad\Longleftrightarrow\quad X(N)=O(N^s).
+$$
+
+The main theorem proves the bound for every $s>1/2$. At $s=1/2$ the project proves only the equivalence.
+
+| Lean source | Main result |
+| --- | --- |
+| [Transfer][transfer] | `grid_exact` evaluates $G(q)$. `farey_iff_triangular` proves the equivalence above. A bound with constant $C$ for $X$ gives $4C$ for $D$, and conversely $C$ for $D$ gives $20C$ for $X$. |
+| [Bounds][bounds] | `farey_iff_dual` gives a finite matrix criterion. The bound on the jumps of $X$ proves the estimate directly for $\varepsilon\ge 1/2$. |
+| [Approximation][approx] | `farey_iff_approximation` gives an equivalent problem of approximating the constant function $1$ by finite sums of floor functions. |
+| [Ramp][ramp] and [Contour][contour] | A weighted sum approximates $X(N)$ with error at most $2$. A contour argument bounds this sum under the assumption that the regularized zeta function has no zeros in $\operatorname{Re}s>1/2$. |
+| [Solution][solution] | `ResidueGrowth.Grid.via_weighted_bound` establishes the zero-free condition. The final theorem combines this with the contour estimate and the transfer to $D(N)$. |
+
+This AI-assisted proof adapts earlier formalizations, including Siyuan Zhuang’s weighted prime sum argument and work from OpenAI’s math project and LeanClassics. See [NOTICE][notice] for attribution and the [technical notes][notes] for the proof and import audit.
 
 ## Verification and import audit
 
@@ -184,3 +188,17 @@ The 32 additional transitive modules include one in RingTheory.
 Several analysis imports reach `Polynomial.Pochhammer` through
 `Mathlib.Analysis.SpecialFunctions.Pow.Deriv`. No modules under `Mathlib.Analysis.Fourier`
 or `Mathlib.Analysis.MellinTransform` are added. The proof uses complex integrals as described above.
+
+[ky]: https://publi.math.unideb.hu/paper/597/download/10_5486_PMD_2000_2327.pdf
+[harper]: https://www.cs.toronto.edu/~yuvalf/Harper.pdf
+[lev]: https://arxiv.org/pdf/1202.2566#page=4
+[lagarias]: https://arxiv.org/pdf/1112.4205#page=19
+[solution]: https://github.com/XinyuanXie-hub/Takagi/blob/dfb87bc1c5b95bcf88231402edf8f3060230e9ce/Solution.lean#L171006
+[challenge]: https://github.com/XinyuanXie-hub/Takagi/blob/main/Challenge.lean
+[transfer]: https://github.com/XinyuanXie-hub/Takagi/blob/main/Takagi/Transfer.lean
+[bounds]: https://github.com/XinyuanXie-hub/Takagi/blob/main/Takagi/Bounds.lean
+[approx]: https://github.com/XinyuanXie-hub/Takagi/blob/main/Takagi/Approximation.lean
+[ramp]: https://github.com/XinyuanXie-hub/Takagi/blob/main/Takagi/Ramp.lean
+[contour]: https://github.com/XinyuanXie-hub/Takagi/blob/main/Takagi/Contour.lean
+[notice]: https://github.com/XinyuanXie-hub/Takagi/blob/main/NOTICE
+[notes]: https://github.com/XinyuanXie-hub/Takagi/blob/dfb87bc1c5b95bcf88231402edf8f3060230e9ce/README.md
